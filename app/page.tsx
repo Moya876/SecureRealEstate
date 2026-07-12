@@ -127,14 +127,18 @@ function PublicLanding({ onNavigate }: { onNavigate: (view: string) => void }) {
       <PublicHeader onNavigate={onNavigate} />
       <main>
         <section className="hero">
-          <p className="eyebrow">Private rental verification</p>
-          <h1>Verify rental applicants without exchanging private documents.</h1>
-          <p className="hero-copy">SecureHomeRental is the privacy buffer between a tenant’s sensitive information and a landlord’s property decision.</p>
-          <div className="hero-actions">
-            <button className="button primary" type="button" onClick={() => onNavigate("sign-in")}>I&apos;m a landlord</button>
-            <button className="button ghost" type="button" onClick={() => onNavigate("tenant-invitation")}>I received an invitation</button>
+          <img className="hero-image" src="/secure-home-hero.png" alt="Contemporary Jamaican apartment building at dusk" />
+          <div className="hero-overlay" />
+          <div className="hero-content">
+            <p className="eyebrow">Private rental verification</p>
+            <h1>Verify rental applicants without exchanging private documents.</h1>
+            <p className="hero-copy">SecureHomeRental is the privacy buffer between a tenant’s sensitive information and a landlord’s property decision.</p>
+            <div className="hero-actions">
+              <button className="button primary" type="button" onClick={() => onNavigate("sign-in")}>I&apos;m a landlord</button>
+              <button className="button ghost" type="button" onClick={() => onNavigate("tenant-invitation")}>I received an invitation</button>
+            </div>
+            <p className="helper">Landlords receive a property-specific result. They never receive a tenant&apos;s source documents, exact income, or bank details.</p>
           </div>
-          <p className="helper">Landlords receive a property-specific result. They never receive a tenant&apos;s source documents, exact income, or bank details.</p>
         </section>
 
         <section className="public-section split-intro">
