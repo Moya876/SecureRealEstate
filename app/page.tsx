@@ -2,7 +2,6 @@
 
 import { FormEvent, ReactNode, useState } from "react";
 
-type Role = "public" | "landlord" | "tenant" | "admin";
 type Status =
   | "Awaiting tenant"
   | "Under review"
@@ -55,27 +54,29 @@ function statusClass(status: Status) {
   return "status awaiting";
 }
 
-function DemoBar({ activeRole, onRoleChange }: { activeRole: Role; onRoleChange: (role: Role) => void }) {
+function LocalActionButton({
+  label,
+  completeLabel = "Saved",
+  className = "button primary",
+  onComplete,
+}: {
+  label: string;
+  completeLabel?: string;
+  className?: string;
+  onComplete?: () => void;
+}) {
+  const [complete, setComplete] = useState(false);
   return (
-    <aside className="demo-bar" aria-label="Prototype view switcher">
-      <div>
-        <span className="demo-label">Prototype preview</span>
-        <span className="demo-copy">Switch roles to explore the Phase 1 workflow.</span>
-      </div>
-      <div className="demo-actions">
-        {(["public", "landlord", "tenant", "admin"] as Role[]).map((role) => (
-          <button
-            key={role}
-            className={activeRole === role ? "demo-role active" : "demo-role"}
-            type="button"
-            aria-pressed={activeRole === role}
-            onClick={() => onRoleChange(role)}
-          >
-            {role}
-          </button>
-        ))}
-      </div>
-    </aside>
+    <button
+      className={className}
+      type="button"
+      onClick={() => {
+        onComplete?.();
+        setComplete(true);
+      }}
+    >
+      {complete ? completeLabel : label}
+    </button>
   );
 }
 
@@ -95,7 +96,7 @@ function PublicHeader({ onNavigate }: { onNavigate: (view: string) => void }) {
 
 function AppHeader({ role, current, onNavigate }: { role: "Landlord" | "Admin"; current: string; onNavigate: (view: string) => void }) {
   const items = role === "Landlord"
-    ? [["Overview", "landlord-dashboard"], ["Verification requests", "landlord-dashboard"], ["Help", "support"]]
+    ? [["Overview", "landlord-dashboard"], ["Verification requests", "landlord-requests"], ["Help", "support"]]
     : [["Work queue", "admin-queue"], ["Cases", "admin-case"], ["Retention", "admin-retention"], ["Audit activity", "admin-case"]];
 
   return (
@@ -218,23 +219,23 @@ function SupportPage({ onNavigate }: { onNavigate: (view: string) => void }) {
 }
 
 function SignIn({ onNavigate }: { onNavigate: (view: string) => void }) {
-  const [mode, setMode] = useState<"landlord" | "admin">("landlord");
+  const [email, setEmail] = useState("marcia@grantproperties.com");
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    onNavigate(email.toLowerCase().endsWith("@securehomerental.com") ? "admin-queue" : "landlord-dashboard");
+  };
   return (
     <div className="auth-page">
       <button className="wordmark auth-wordmark" type="button" onClick={() => onNavigate("landing")}>SecureHomeRental</button>
-      <div className="auth-card">
+      <form className="auth-card" onSubmit={submit}>
         <p className="eyebrow">Secure sign in</p>
         <h1>Sign in</h1>
-        <p>Access your approved workspace securely.</p>
-        <div className="segmented" role="group" aria-label="Demo workspace">
-          <button className={mode === "landlord" ? "selected" : ""} type="button" onClick={() => setMode("landlord")}>Landlord</button>
-          <button className={mode === "admin" ? "selected" : ""} type="button" onClick={() => setMode("admin")}>Administrator</button>
-        </div>
-        <label>Email<input type="email" defaultValue={mode === "landlord" ? "marcia@grantproperties.com" : "r.salmon@securehomerental.com"} /></label>
+        <p>Use the email associated with your approved SecureHomeRental account.</p>
+        <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
         <label>Password<input type="password" defaultValue="SecureDemo" /></label>
-        <button className="button primary full" type="button" onClick={() => onNavigate(mode === "landlord" ? "landlord-dashboard" : "admin-queue")}>Sign in to {mode === "landlord" ? "landlord" : "admin"} workspace</button>
+        <button className="button primary full" type="submit">Sign in</button>
         <button className="text-button centered" type="button" onClick={() => onNavigate("support")}>Need help signing in?</button>
-      </div>
+      </form>
     </div>
   );
 }
@@ -267,6 +268,30 @@ function LandlordDashboard({ status, onNavigate }: { status: Status; onNavigate:
           </div>
         </section>
         <p className="privacy-footnote">The review is private. You can follow progress and receive the result for this property, but you will never receive the tenant&apos;s documents, figures, contacts or review notes.</p>
+      </main>
+    </div>
+  );
+}
+
+function LandlordRequests({ status, onNavigate }: { status: Status; onNavigate: (view: string) => void }) {
+  const [filter, setFilter] = useState("All requests");
+  const rows = [{ ...requestRows[0], status }, ...requestRows.slice(1)];
+  const filteredRows = filter === "All requests" ? rows : rows.filter((row) => (row.status ?? "Awaiting tenant") === (filter === "Completed" ? "Complete" : filter));
+  return (
+    <div className="app-shell">
+      <AppHeader role="Landlord" current="landlord-requests" onNavigate={onNavigate} />
+      <main className="dashboard-content">
+        <div className="page-title-row">
+          <div><p className="eyebrow">Landlord workspace</p><h1>Verification requests</h1></div>
+          <button className="button primary" type="button" onClick={() => onNavigate("landlord-new")}>New request</button>
+        </div>
+        <div className="filter-row" role="group" aria-label="Request filters">
+          {["All requests", "Awaiting tenant", "Under review", "Completed"].map((item) => <button className={filter === item ? "selected" : ""} type="button" key={item} onClick={() => setFilter(item)}>{item}</button>)}
+        </div>
+        <div className="request-table request-table-spaced" role="table" aria-label="All verification requests">
+          <div className="table-head" role="row"><span>Applicant</span><span>Property · rent</span><span>Status</span><span>Last update</span><span /></div>
+          {filteredRows.map((row) => <button className="request-row" role="row" type="button" key={row.id} onClick={() => onNavigate("landlord-detail")}><span><b>{row.tenant}</b><small>{row.id}</small></span><span>{row.property}<small>{row.rent}</small></span><span><i className={statusClass(row.status ?? "Awaiting tenant")}>{row.status ?? "Awaiting tenant"}</i></span><span className="muted">{row.invited}</span><span className="row-arrow">→</span></button>)}
+        </div>
       </main>
     </div>
   );
@@ -375,8 +400,11 @@ function TenantUnrecognized({ onNavigate }: { onNavigate: (view: string) => void
 }
 
 function AdminQueue({ status, onNavigate }: { status: Status; onNavigate: (view: string) => void }) {
+  const [activeQueue, setActiveQueue] = useState("New submissions");
   const rows = [{ id: "SHR-2417", tenant: "Andre Whyte", property: "14 Barbican Rd, Kgn 6 · JMD $145,000", stage: status, age: "4 hrs", assigned: "Unassigned", due: "—" }, { id: "SHR-2411", tenant: "Keisha Palmer", property: "8 Molynes Ave, Kgn 10 · JMD $95,000", stage: "Under review" as Status, age: "1 day", assigned: "R. Salmon", due: "—" }, { id: "SHR-2406", tenant: "Omar Reid", property: "Winchester Estate · JMD $120,000", stage: "Awaiting tenant" as Status, age: "3 days", assigned: "T. Facey", due: "—" }, { id: "SHR-2398", tenant: "Shanice Morgan", property: "5 Hope Rd, Kgn 6 · JMD $210,000", stage: "Under review" as Status, age: "2 hrs", assigned: "R. Salmon", due: "—" }];
-  return <div className="app-shell admin-shell"><AppHeader role="Admin" current="admin-queue" onNavigate={onNavigate} /><main className="dashboard-content"><div className="page-title-row"><div><p className="eyebrow">Reviewer workspace</p><h1>Work queue</h1></div><div className="queue-tabs"><button className="active" type="button">New submissions · 3</button><button type="button">In review · 5</button><button type="button">Waiting for tenant · 2</button><button type="button">Ready for decision · 1</button></div></div><div className="admin-queue-table"><div className="admin-head"><span>Case</span><span>Tenant</span><span>Property · rent</span><span>Stage</span><span>In stage</span><span>Assigned</span><span>Deletion due</span></div>{rows.map((row) => <button key={row.id} type="button" className="admin-row" onClick={() => onNavigate("admin-case")}><b>{row.id}</b><strong>{row.tenant}</strong><span>{row.property}</span><i className={statusClass(row.stage)}>{row.stage}</i><span>{row.age}</span><span>{row.assigned}</span><span>{row.due}</span></button>)}</div><p className="privacy-footnote">The queue shows case metadata only. Private documents and financial information are available only inside an authorized case workspace, where access is logged.</p></main></div>;
+  const queues = [{ label: "New submissions", count: 3 }, { label: "In review", count: 5 }, { label: "Waiting for tenant", count: 2 }, { label: "Ready for decision", count: 1 }];
+  const queueRows = activeQueue === "Waiting for tenant" ? rows.filter((row) => row.stage === "Awaiting tenant") : activeQueue === "In review" ? rows.filter((row) => row.stage === "Under review") : activeQueue === "Ready for decision" ? rows.filter((row) => row.id === "SHR-2417") : rows;
+  return <div className="app-shell admin-shell"><AppHeader role="Admin" current="admin-queue" onNavigate={onNavigate} /><main className="dashboard-content"><div className="page-title-row"><div><p className="eyebrow">Reviewer workspace</p><h1>Work queue</h1></div><div className="queue-tabs">{queues.map((queue) => <button className={activeQueue === queue.label ? "active" : ""} type="button" key={queue.label} onClick={() => setActiveQueue(queue.label)}>{queue.label} · {queue.count}</button>)}</div></div><div className="admin-queue-table"><div className="admin-head"><span>Case</span><span>Tenant</span><span>Property · rent</span><span>Stage</span><span>In stage</span><span>Assigned</span><span>Deletion due</span></div>{queueRows.map((row) => <button key={row.id} type="button" className="admin-row" onClick={() => onNavigate("admin-case")}><b>{row.id}</b><strong>{row.tenant}</strong><span>{row.property}</span><i className={statusClass(row.stage)}>{row.stage}</i><span>{row.age}</span><span>{row.assigned}</span><span>{row.due}</span></button>)}</div><p className="privacy-footnote">The queue shows case metadata only. Private documents and financial information are available only inside an authorized case workspace, where access is logged.</p></main></div>;
 }
 
 function AdminCase({ adminTab, setAdminTab, status, result, onPublish, onRequestInfo, onNavigate }: { adminTab: AdminTab; setAdminTab: (tab: AdminTab) => void; status: Status; result: Result; onPublish: (result: Result) => void; onRequestInfo: () => void; onNavigate: (view: string) => void }) {
@@ -391,26 +419,30 @@ function AdminOverview({ status }: { status: Status }) {
 
 function DocumentReview({ onRequest }: { onRequest: () => void }) {
   const [checked, setChecked] = useState(true);
-  return <div className="worksheet"><header><p className="eyebrow">Private worksheet</p><h1>Document review</h1><p>Record indicators, not conclusions. A fraud conclusion requires the separate escalation process.</p></header><div className="document-layout"><aside><p className="eyebrow">Documents</p><button className="document-item active" type="button">Government ID <small>Reviewed</small></button><button className="document-item" type="button">Employment letter <small>Reviewed</small></button><button className="document-item" type="button">Bank statement <small>Open</small></button></aside><section className="document-preview"><div className="document-paper"><b>NCB Account Statement</b><span>Andre Whyte · Apr–Jun 2026</span><div className="redacted-lines"><i /><i /><i /><i /><i /></div><small>Private document preview · access logged</small></div></section></div><div className="check-grid">{["Digital modification indicators", "Structural alignment indicators", "Date / timeline consistency", "Inbound source / contact legitimacy", "Readability / completeness"].map((item, index) => <div key={item}><span>{item}</span><button className={checked && index < 4 ? "choice selected" : "choice"} type="button" onClick={() => setChecked(!checked)}>{checked && index < 4 ? "No issue" : "Review"}</button></div>)}</div><div className="worksheet-note"><strong>Readability issue noted:</strong> Bank statement pages 2–3 are too blurred to review. Suggested action: request a replacement from the tenant.</div><div className="inline-actions"><button className="button primary" type="button">Save checklist</button><button className="button ghost" type="button" onClick={onRequest}>Request clearer document</button></div></div>;
+  const [document, setDocument] = useState("Government ID");
+  const documents = [{ name: "Government ID", state: "Reviewed" }, { name: "Employment letter", state: "Reviewed" }, { name: "Bank statement", state: "Open" }];
+  return <div className="worksheet"><header><p className="eyebrow">Private worksheet</p><h1>Document review</h1><p>Record indicators, not conclusions. A fraud conclusion requires the separate escalation process.</p></header><div className="document-layout"><aside><p className="eyebrow">Documents</p>{documents.map((item) => <button className={document === item.name ? "document-item active" : "document-item"} type="button" key={item.name} onClick={() => setDocument(item.name)}>{item.name} <small>{item.state}</small></button>)}</aside><section className="document-preview"><div className="document-paper"><b>{document === "Government ID" ? "Jamaica National ID" : document === "Employment letter" ? "Jamaica Mutual Life · Employment Letter" : "NCB Account Statement"}</b><span>Andre Whyte · {document === "Bank statement" ? "Apr–Jun 2026" : "Document preview"}</span><div className="redacted-lines"><i /><i /><i /><i /><i /></div><small>Private document preview · access logged</small></div></section></div><div className="check-grid">{["Digital modification indicators", "Structural alignment indicators", "Date / timeline consistency", "Inbound source / contact legitimacy", "Readability / completeness"].map((item, index) => <div key={item}><span>{item}</span><button className={checked && index < 4 ? "choice selected" : "choice"} type="button" onClick={() => setChecked(!checked)}>{checked && index < 4 ? "No issue" : "Review"}</button></div>)}</div><div className="worksheet-note"><strong>Readability issue noted:</strong> Bank statement pages 2–3 are too blurred to review. Suggested action: request a replacement from the tenant.</div><div className="inline-actions"><LocalActionButton label="Save checklist" completeLabel="Checklist saved" /><button className="button ghost" type="button" onClick={onRequest}>Request clearer document</button></div></div>;
 }
 
 function VerificationWorksheet({ title }: { title: string }) {
   const [outcome, setOutcome] = useState("Follow-up");
-  return <div className="worksheet"><header><p className="eyebrow">Private worksheet</p><h1>{title}</h1><p>Use the authorized script and record the result of each contact attempt.</p></header><div className="attempt-card"><div><span>Reference contact</span><b>{title.startsWith("Employer") ? "Jamaica Mutual Life · HR" : "Harbour View Rentals · P. Brown"}</b></div><div><span>Attempt 1</span><b>Today, 10:15am · no answer</b></div><div><span>Attempt 2</span><b>Not yet made</b></div></div><label className="stack-label">Notes<textarea rows={5} defaultValue={title.startsWith("Employer") ? "Called HR main line. Waiting for a return call from the authorized contact." : "Voicemail left for property manager. Follow up tomorrow."} /></label><p className="eyebrow">Outcome</p><div className="segmented outcome-buttons">{["Confirmed", "Unable to reach", "Refused", "Follow-up"].map((item) => <button key={item} className={outcome === item ? "selected" : ""} type="button" onClick={() => setOutcome(item)}>{item}</button>)}</div><p className="helper">“Unable to reach” is recorded separately from a negative reference.</p><button className="button primary" type="button">Save worksheet</button></div>;
+  return <div className="worksheet"><header><p className="eyebrow">Private worksheet</p><h1>{title}</h1><p>Use the authorized script and record the result of each contact attempt.</p></header><div className="attempt-card"><div><span>Reference contact</span><b>{title.startsWith("Employer") ? "Jamaica Mutual Life · HR" : "Harbour View Rentals · P. Brown"}</b></div><div><span>Attempt 1</span><b>Today, 10:15am · no answer</b></div><div><span>Attempt 2</span><b>Not yet made</b></div></div><label className="stack-label">Notes<textarea rows={5} defaultValue={title.startsWith("Employer") ? "Called HR main line. Waiting for a return call from the authorized contact." : "Voicemail left for property manager. Follow up tomorrow."} /></label><p className="eyebrow">Outcome</p><div className="segmented outcome-buttons">{["Confirmed", "Unable to reach", "Refused", "Follow-up"].map((item) => <button key={item} className={outcome === item ? "selected" : ""} type="button" onClick={() => setOutcome(item)}>{item}</button>)}</div><p className="helper">“Unable to reach” is recorded separately from a negative reference.</p><LocalActionButton label="Save worksheet" completeLabel="Worksheet saved" /></div>;
 }
 
 function AffordabilityPanel() {
   const [income, setIncome] = useState("438500");
   const ratio = Math.round((145000 / Number(income || 1)) * 1000) / 10;
-  return <div className="worksheet"><header><p className="eyebrow">Private worksheet</p><h1>Affordability worksheet</h1><p>Exact figures stay inside the review team. The landlord sees only the property-specific result.</p></header><div className="info-list affordability-list"><div><span>Proposed monthly rent</span><b>JMD $145,000</b></div><div><span>Verified monthly net baseline</span><label className="inline-field">JMD $<input inputMode="numeric" value={income} onChange={(event) => setIncome(event.target.value.replace(/\D/g, ""))} /></label></div><div><span>Exchange-rate source</span><b>Not required — all figures JMD</b></div><div><span>Rule applied</span><b>Rent ≤ 33.3% of verified net</b></div><div><span>Calculated ratio</span><b>{ratio}% — {ratio <= 33.3 ? "within threshold" : "above threshold"}</b></div></div><div className={ratio <= 33.3 ? "safe-preview good" : "safe-preview bad"}><p className="eyebrow">Landlord-safe preview</p><strong>{ratio <= 33.3 ? "Meets the affordability requirement for this property." : "Does not meet the affordability requirement for this property."}</strong></div><label className="confirm-row"><input type="checkbox" /> I confirm the baseline uses verified inputs and the policy rule above.</label><button className="button primary" type="button">Save worksheet</button></div>;
+  return <div className="worksheet"><header><p className="eyebrow">Private worksheet</p><h1>Affordability worksheet</h1><p>Exact figures stay inside the review team. The landlord sees only the property-specific result.</p></header><div className="info-list affordability-list"><div><span>Proposed monthly rent</span><b>JMD $145,000</b></div><div><span>Verified monthly net baseline</span><label className="inline-field">JMD $<input inputMode="numeric" value={income} onChange={(event) => setIncome(event.target.value.replace(/\D/g, ""))} /></label></div><div><span>Exchange-rate source</span><b>Not required — all figures JMD</b></div><div><span>Rule applied</span><b>Rent ≤ 33.3% of verified net</b></div><div><span>Calculated ratio</span><b>{ratio}% — {ratio <= 33.3 ? "within threshold" : "above threshold"}</b></div></div><div className={ratio <= 33.3 ? "safe-preview good" : "safe-preview bad"}><p className="eyebrow">Landlord-safe preview</p><strong>{ratio <= 33.3 ? "Meets the affordability requirement for this property." : "Does not meet the affordability requirement for this property."}</strong></div><label className="confirm-row"><input type="checkbox" /> I confirm the baseline uses verified inputs and the policy rule above.</label><LocalActionButton label="Save worksheet" completeLabel="Worksheet saved" /></div>;
 }
 
 function RequestInfoPanel({ onSend }: { onSend: () => void }) {
-  return <div className="worksheet"><header><p className="eyebrow">Tenant-safe communication</p><h1>Request more information</h1><p>The tenant sees only the message below. Internal notes, reason codes and financial figures are never included.</p></header><div className="two-field"><label>Category<select defaultValue="replacement"><option value="replacement">Replacement document</option><option>Additional information</option></select></label><label>Due date<input type="date" defaultValue="2026-07-16" /></label></div><label className="stack-label">Requested item<select defaultValue="statement"><option value="statement">Bank statement — clearer copy</option><option>Employment letter</option><option>Government ID</option></select></label><label className="stack-label">Tenant-safe message<textarea rows={5} defaultValue="The photo of pages 2–3 of your bank statement is too blurred to read. Please upload a clearer photo or the PDF from your online banking. Everything else you sent is fine." /></label><div className="sms-preview"><p className="eyebrow">Preview — what Andre receives</p><p><b>SecureHomeRental:</b> One document needs to be replaced for request SHR-2417. Due Wednesday 16 July. Sign in with your secure link to view and upload.</p></div><div className="inline-actions"><button className="button primary" type="button" onClick={onSend}>Send and log request</button><button className="button ghost" type="button">Save draft</button></div></div>;
+  const [sent, setSent] = useState(false);
+  return <div className="worksheet"><header><p className="eyebrow">Tenant-safe communication</p><h1>Request more information</h1><p>The tenant sees only the message below. Internal notes, reason codes and financial figures are never included.</p></header><div className="two-field"><label>Category<select defaultValue="replacement"><option value="replacement">Replacement document</option><option>Additional information</option></select></label><label>Due date<input type="date" defaultValue="2026-07-16" /></label></div><label className="stack-label">Requested item<select defaultValue="statement"><option value="statement">Bank statement — clearer copy</option><option>Employment letter</option><option>Government ID</option></select></label><label className="stack-label">Tenant-safe message<textarea rows={5} defaultValue="The photo of pages 2–3 of your bank statement is too blurred to read. Please upload a clearer photo or the PDF from your online banking. Everything else you sent is fine." /></label><div className="sms-preview"><p className="eyebrow">Preview — what Andre receives</p><p><b>SecureHomeRental:</b> One document needs to be replaced for request SHR-2417. Due Wednesday 16 July. Sign in with your secure link to view and upload.</p></div>{sent && <div className="action-success">Request sent. Andre now sees this item as action required.</div>}<div className="inline-actions"><button className="button primary" type="button" onClick={() => { onSend(); setSent(true); }}>{sent ? "Request sent" : "Send and log request"}</button><LocalActionButton label="Save draft" completeLabel="Draft saved" className="button ghost" /></div></div>;
 }
 
 function DecisionPanel({ choice, setChoice, onPublish }: { choice: Result; setChoice: (result: Result) => void; onPublish: () => void }) {
-  return <div className="worksheet"><header><p className="eyebrow">Decision</p><h1>Review the result before publication.</h1><p>Publishing shares only the landlord preview panel. Internal reasoning never leaves the review workspace.</p></header><div className="decision-grid"><section className="internal-decision"><p className="eyebrow">Internal — never shared</p><label>Internal outcome<select value={choice} onChange={(event) => setChoice(event.target.value as Result)}><option>Meets the affordability requirement for this property.</option><option>Does not meet the affordability requirement for this property.</option><option>Unable to verify</option></select></label><label>Reason code<select defaultValue="AFF-01"><option>AFF-01 · ratio within policy</option><option>REF-02 · verification incomplete</option><option>DOC-03 · documentation unavailable</option></select></label><div className="info-list compact-list"><div><span>Document review</span><i className="status complete">Complete</i></div><div><span>Employer verification</span><i className="status complete">Complete</i></div><div><span>Previous landlord</span><i className="status complete">Complete</i></div><div><span>Affordability worksheet</span><i className="status complete">Complete</i></div></div><label className="stack-label">Internal notes<textarea rows={3} defaultValue="All checks consistent. Written employer confirmation on file." /></label></section><section className="landlord-preview"><p className="eyebrow">Landlord preview — exactly what publishes</p><div className="preview-card"><span className="status complete">Verification complete</span><h2>{choice}</h2><div><span>Property</span><b>14 Barbican Rd, Apt 4</b><span>Rent evaluated</span><b>JMD $145,000 / month</b><span>Valid through</span><b>13 October 2026</b><span>Reference</span><b>SHR-2417-R1</b></div></div><div className="privacy-pass"><b>Privacy check passed.</b> No documents, figures, reference details or internal codes detected in the preview.</div><button className="button primary full" type="button" onClick={onPublish}>Publish result to landlord</button><div className="inline-actions"><button className="button ghost" type="button">Save draft</button><button className="button ghost" type="button">Escalate to supervisor</button></div></section></div></div>;
+  const [published, setPublished] = useState(false);
+  return <div className="worksheet"><header><p className="eyebrow">Decision</p><h1>Review the result before publication.</h1><p>Publishing shares only the landlord preview panel. Internal reasoning never leaves the review workspace.</p></header><div className="decision-grid"><section className="internal-decision"><p className="eyebrow">Internal — never shared</p><label>Internal outcome<select value={choice} onChange={(event) => setChoice(event.target.value as Result)}><option>Meets the affordability requirement for this property.</option><option>Does not meet the affordability requirement for this property.</option><option>Unable to verify</option></select></label><label>Reason code<select defaultValue="AFF-01"><option>AFF-01 · ratio within policy</option><option>REF-02 · verification incomplete</option><option>DOC-03 · documentation unavailable</option></select></label><div className="info-list compact-list"><div><span>Document review</span><i className="status complete">Complete</i></div><div><span>Employer verification</span><i className="status complete">Complete</i></div><div><span>Previous landlord</span><i className="status complete">Complete</i></div><div><span>Affordability worksheet</span><i className="status complete">Complete</i></div></div><label className="stack-label">Internal notes<textarea rows={3} defaultValue="All checks consistent. Written employer confirmation on file." /></label></section><section className="landlord-preview"><p className="eyebrow">Landlord preview — exactly what publishes</p><div className="preview-card"><span className="status complete">Verification complete</span><h2>{choice}</h2><div><span>Property</span><b>14 Barbican Rd, Apt 4</b><span>Rent evaluated</span><b>JMD $145,000 / month</b><span>Valid through</span><b>13 October 2026</b><span>Reference</span><b>SHR-2417-R1</b></div></div><div className="privacy-pass"><b>Privacy check passed.</b> No documents, figures, reference details or internal codes detected in the preview.</div>{published && <div className="action-success">Result published. The landlord can now view the property-specific outcome.</div>}<button className="button primary full" type="button" disabled={published} onClick={() => { onPublish(); setPublished(true); }}>{published ? "Result published" : "Publish result to landlord"}</button><div className="inline-actions"><LocalActionButton label="Save draft" completeLabel="Draft saved" className="button ghost" /><LocalActionButton label="Escalate to supervisor" completeLabel="Escalated" className="button ghost" /></div></section></div></div>;
 }
 
 function AuditPanel() {
@@ -422,7 +454,6 @@ function RetentionQueue({ onNavigate }: { onNavigate: (view: string) => void }) 
 }
 
 export default function Home() {
-  const [role, setRole] = useState<Role>("public");
   const [view, setView] = useState("landing");
   const [status, setStatus] = useState<Status>("Awaiting tenant");
   const [result, setResult] = useState<Result>("Meets the affordability requirement for this property.");
@@ -431,16 +462,7 @@ export default function Home() {
 
   function navigate(nextView: string) {
     setView(nextView);
-    if (nextView.startsWith("landlord")) setRole("landlord");
-    if (nextView.startsWith("tenant")) setRole("tenant");
-    if (nextView.startsWith("admin")) setRole("admin");
-    if (["landing", "how-it-works", "privacy", "support", "sign-in"].includes(nextView)) setRole("public");
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  function changeRole(nextRole: Role) {
-    setRole(nextRole);
-    setView(nextRole === "public" ? "landing" : nextRole === "landlord" ? "landlord-dashboard" : nextRole === "tenant" ? "tenant-invitation" : "admin-queue");
   }
 
   function sendInvitation() {
@@ -467,6 +489,7 @@ export default function Home() {
   else if (view === "support") screen = <SupportPage onNavigate={navigate} />;
   else if (view === "sign-in") screen = <SignIn onNavigate={navigate} />;
   else if (view === "landlord-dashboard") screen = <LandlordDashboard status={status} onNavigate={navigate} />;
+  else if (view === "landlord-requests") screen = <LandlordRequests status={status} onNavigate={navigate} />;
   else if (view === "landlord-new") screen = <NewRequest onNavigate={navigate} onSubmit={sendInvitation} />;
   else if (view === "landlord-confirmation") screen = <RequestConfirmation onNavigate={navigate} />;
   else if (view === "landlord-detail") screen = <LandlordDetail status={status} result={result} onNavigate={navigate} />;
@@ -484,5 +507,5 @@ export default function Home() {
   else if (view === "admin-retention") screen = <RetentionQueue onNavigate={navigate} />;
   else screen = <PublicLanding onNavigate={navigate} />;
 
-  return <><DemoBar activeRole={role} onRoleChange={changeRole} />{screen}</>;
+  return <>{screen}</>;
 }
