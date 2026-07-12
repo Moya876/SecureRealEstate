@@ -80,10 +80,20 @@ function LocalActionButton({
   );
 }
 
+function BrandLockup({ role }: { role?: string }) {
+  return (
+    <span className="brand-lockup">
+      <img src="/secure-home-logo-mark.png" alt="" aria-hidden="true" />
+      <span>SecureHomeRental</span>
+      {role && <em>· {role}</em>}
+    </span>
+  );
+}
+
 function PublicHeader({ onNavigate }: { onNavigate: (view: string) => void }) {
   return (
     <header className="public-header">
-      <button className="wordmark" type="button" onClick={() => onNavigate("landing")}>SecureHomeRental</button>
+      <button className="wordmark" type="button" onClick={() => onNavigate("landing")}><BrandLockup /></button>
       <nav aria-label="Public navigation">
         <button type="button" onClick={() => onNavigate("how-it-works")}>How it works</button>
         <button type="button" onClick={() => onNavigate("privacy")}>Privacy & security</button>
@@ -102,7 +112,7 @@ function AppHeader({ role, current, onNavigate }: { role: "Landlord" | "Admin"; 
   return (
     <header className="app-header">
       <button className="wordmark inverse" type="button" onClick={() => onNavigate(role === "Landlord" ? "landlord-dashboard" : "admin-queue")}>
-        SecureHomeRental <span>· {role}</span>
+        <BrandLockup role={role} />
       </button>
       <nav aria-label={`${role} navigation`}>
         {items.map(([label, view]) => (
@@ -230,7 +240,7 @@ function SignIn({ onNavigate }: { onNavigate: (view: string) => void }) {
   };
   return (
     <div className="auth-page">
-      <button className="wordmark auth-wordmark" type="button" onClick={() => onNavigate("landing")}>SecureHomeRental</button>
+      <button className="wordmark auth-wordmark" type="button" onClick={() => onNavigate("landing")}><BrandLockup /></button>
       <form className="auth-card" onSubmit={submit}>
         <p className="eyebrow">Secure sign in</p>
         <h1>Sign in</h1>
@@ -352,7 +362,7 @@ function LandlordResult({ result, onNavigate }: { result: Result; onNavigate: (v
 
 function TenantFrame({ children, step, onNavigate }: { children: ReactNode; step: number; onNavigate: (view: string) => void }) {
   const labels = ["Invitation", "Consent", "Details", "References", "Documents", "Review", "Submitted"];
-  return <div className="tenant-page"><header className="tenant-header"><button className="wordmark inverse" type="button" onClick={() => onNavigate("landing")}>SecureHomeRental</button><span>Request SHR-2417</span></header><main><div className="tenant-progress" aria-label="Verification progress">{labels.map((label, index) => <div className={index < step ? "done" : index === step ? "active" : ""} key={label}><i>{index < step ? "✓" : index + 1}</i><span>{label}</span></div>)}</div>{children}</main></div>;
+  return <div className="tenant-page"><header className="tenant-header"><button className="wordmark inverse" type="button" onClick={() => onNavigate("landing")}><BrandLockup /></button><span>Request SHR-2417</span></header><main><div className="tenant-progress" aria-label="Verification progress">{labels.map((label, index) => <div className={index < step ? "done" : index === step ? "active" : ""} key={label}><i>{index < step ? "✓" : index + 1}</i><span>{label}</span></div>)}</div>{children}</main></div>;
 }
 
 function TenantInvitation({ onNavigate }: { onNavigate: (view: string) => void }) {
