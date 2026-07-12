@@ -48,10 +48,10 @@ h1 { font-size: clamp(28px, 3vw, 40px); line-height: 1.12; letter-spacing: -.032
 h2 { font-size: clamp(20px, 2vw, 27px); line-height: 1.2; letter-spacing: -.022em; }
 h3 { font-size: 17px; line-height: 1.25; }
 
-.wordmark { padding: 0; border: 0; color: var(--navy); background: transparent; font-size: 16px; font-weight: 800; letter-spacing: -.02em; }
+.wordmark { display: inline-flex; align-items: center; padding: 0; border: 0; color: var(--navy); background: transparent; font-size: 16px; font-weight: 800; line-height: 1; letter-spacing: -.02em; text-align: left; }
 .wordmark.inverse { color: #fff; }
-.brand-lockup { display: inline-flex; align-items: center; gap: 8px; }
-.brand-lockup img { display: block; width: 27px; height: 31px; object-fit: contain; }
+.brand-lockup { display: inline-flex; align-items: center; gap: 7px; line-height: 1; }
+.brand-lockup img { display: block; width: 24px; height: 28px; flex: 0 0 auto; object-fit: contain; transform: translateY(-.5px); }
 .brand-lockup > span { color: inherit; }
 .brand-lockup > em { color: #8fa3b8; font-style: normal; font-weight: 500; }
 .button { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 0 17px; color: var(--navy); background: var(--paper); font-size: 13px; font-weight: 700; transition: background .16s ease, border-color .16s ease, color .16s ease; }
@@ -76,6 +76,7 @@ h3 { font-size: 17px; line-height: 1.25; }
 .public-header nav { display: flex; justify-content: center; gap: 24px; }
 .public-header nav button, .public-footer button { padding: 0; border: 0; color: var(--muted); background: transparent; font-size: 13px; font-weight: 600; }
 .public-header nav button:hover, .public-footer button:hover { color: var(--blue); }
+.public-header > .wordmark { justify-self: start; }
 .public-header > .button { justify-self: end; }
 .hero { position: relative; display: flex; align-items: center; min-height: clamp(560px, 52vw, 680px); max-width: 1220px; margin: 0 auto; padding: clamp(74px, 10vw, 138px) 72px 92px; overflow: hidden; background: var(--navy); }
 .hero-image, .hero-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
