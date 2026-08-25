@@ -21,11 +21,56 @@ type AdminTab =
   | "decision"
   | "audit";
 
-const requestRows = [
+type Property = {
+  id: string;
+  name: string;
+  address: string;
+  monthlyRent: string;
+  units: string;
+};
+
+type VerificationRequest = {
+  id: string;
+  tenant: string;
+  property: string;
+  propertyId: string;
+  rent: string;
+  invited: string;
+  status?: Status;
+};
+
+type Invitation = Omit<VerificationRequest, "id" | "invited" | "status">;
+
+const initialProperties: Property[] = [
+  {
+    id: "barbican-apt-4",
+    name: "Barbican 2-bed · Apt 4",
+    address: "14 Barbican Rd, Apt 4, Kingston 6",
+    monthlyRent: "145000",
+    units: "1 unit",
+  },
+  {
+    id: "molynes-8",
+    name: "Molynes Avenue · Unit 8",
+    address: "8 Molynes Ave, Kingston 10",
+    monthlyRent: "95000",
+    units: "1 unit",
+  },
+  {
+    id: "winchester-12",
+    name: "Winchester Estate · Townhouse 12",
+    address: "Winchester Estate, Mandeville",
+    monthlyRent: "120000",
+    units: "1 unit",
+  },
+];
+
+const initialRequestRows: VerificationRequest[] = [
   {
     id: "SHR-2417",
     tenant: "Andre Whyte",
     property: "14 Barbican Rd, Apt 4, Kingston 6",
+    propertyId: "barbican-apt-4",
     rent: "JMD $145,000 / month",
     invited: "Invited 2 days ago",
   },
@@ -33,6 +78,7 @@ const requestRows = [
     id: "SHR-2411",
     tenant: "Keisha Palmer",
     property: "8 Molynes Ave, Kingston 10",
+    propertyId: "molynes-8",
     rent: "JMD $95,000 / month",
     invited: "Submitted yesterday",
     status: "Under review" as Status,
@@ -41,6 +87,7 @@ const requestRows = [
     id: "SHR-2406",
     tenant: "Omar Reid",
     property: "Winchester Estate, Mandeville",
+    propertyId: "winchester-12",
     rent: "JMD $120,000 / month",
     invited: "Completed 8 Jul",
     status: "Complete" as Status,
@@ -106,7 +153,7 @@ function PublicHeader({ onNavigate }: { onNavigate: (view: string) => void }) {
 
 function AppHeader({ role, current, onNavigate }: { role: "Landlord" | "Admin"; current: string; onNavigate: (view: string) => void }) {
   const items = role === "Landlord"
-    ? [["Overview", "landlord-dashboard"], ["Verification requests", "landlord-requests"], ["Help", "support"]]
+    ? [["Overview", "landlord-dashboard"], ["Properties", "landlord-properties"], ["Verification requests", "landlord-requests"], ["Help", "support"]]
     : [["Work queue", "admin-queue"], ["Cases", "admin-case"], ["Retention", "admin-retention"], ["Audit activity", "admin-case"]];
 
   return (
@@ -254,28 +301,49 @@ function SignIn({ onNavigate }: { onNavigate: (view: string) => void }) {
   );
 }
 
-function LandlordDashboard({ status, onNavigate }: { status: Status; onNavigate: (view: string) => void }) {
-  const rows = [
-    { ...requestRows[0], status },
-    ...requestRows.slice(1),
-  ];
+function LandlordDashboard({
+  properties,
+  requests,
+  onNavigate,
+  onOpenRequest,
+  onStartInvitation,
+}: {
+  properties: Property[];
+  requests: VerificationRequest[];
+  onNavigate: (view: string) => void;
+  onOpenRequest: (id: string) => void;
+  onStartInvitation: (propertyId?: string) => void;
+}) {
+  const activeCount = requests.filter((request) => request.status !== "Complete").length;
+  const awaitingCount = requests.filter((request) => (request.status ?? "Awaiting tenant") === "Awaiting tenant").length;
+  const reviewCount = requests.filter((request) => request.status === "Under review").length;
+  const completedCount = requests.filter((request) => request.status === "Complete").length;
   return (
     <div className="app-shell">
       <AppHeader role="Landlord" current="landlord-dashboard" onNavigate={onNavigate} />
       <main className="dashboard-content">
         <div className="page-title-row">
           <div><p className="eyebrow">Landlord workspace</p><h1>Overview</h1></div>
-          <button className="button primary" type="button" onClick={() => onNavigate("landlord-new")}>New request</button>
+          <button className="button primary" type="button" onClick={() => onStartInvitation()}>Send tenant invite</button>
         </div>
         <section className="metric-grid">
-          <article><strong>4</strong><span>Active</span></article><article><strong>2</strong><span>Awaiting tenant</span></article><article><strong>1</strong><span>Under review</span></article><article><strong>6</strong><span>Completed</span></article>
+          <article><strong>{properties.length}</strong><span>Properties</span></article><article><strong>{activeCount}</strong><span>Active requests</span></article><article><strong>{awaitingCount + reviewCount}</strong><span>In progress</span></article><article><strong>{completedCount}</strong><span>Completed</span></article>
+        </section>
+        <section className="portfolio-section">
+          <div className="section-row"><div><p className="eyebrow">Property portfolio</p><h2>Your properties</h2></div><button className="text-button" type="button" onClick={() => onNavigate("landlord-properties")}>Manage properties →</button></div>
+          <div className="property-overview-grid">
+            {properties.map((property) => {
+              const openRequests = requests.filter((request) => request.propertyId === property.id && request.status !== "Complete").length;
+              return <article className="property-overview-card" key={property.id}><div><p className="eyebrow">{property.units}</p><h3>{property.name}</h3><p>{property.address}</p><strong>JMD ${Number(property.monthlyRent).toLocaleString()} <small>/ month</small></strong></div><div className="property-card-footer"><span>{openRequests} active {openRequests === 1 ? "request" : "requests"}</span><button className="text-button" type="button" onClick={() => onStartInvitation(property.id)}>Send invite →</button></div></article>;
+            })}
+          </div>
         </section>
         <section className="request-section">
           <div className="section-row"><div><p className="eyebrow">Verification requests</p><h2>Current requests</h2></div><button className="text-button" type="button" onClick={() => onNavigate("support")}>Need support? →</button></div>
           <div className="request-table" role="table" aria-label="Verification requests">
             <div className="table-head" role="row"><span>Applicant</span><span>Property · rent</span><span>Status</span><span>Last update</span><span /></div>
-            {rows.map((row) => (
-              <button className="request-row" role="row" type="button" key={row.id} onClick={() => onNavigate(row.id === "SHR-2417" ? "landlord-detail" : "landlord-detail") }>
+            {requests.slice(0, 4).map((row) => (
+              <button className="request-row" role="row" type="button" key={row.id} onClick={() => onOpenRequest(row.id)}>
                 <span><b>{row.tenant}</b><small>{row.id}</small></span><span>{row.property}<small>{row.rent}</small></span><span><i className={statusClass(row.status ?? "Awaiting tenant")}>{row.status ?? "Awaiting tenant"}</i></span><span className="muted">{row.invited}</span><span className="row-arrow">→</span>
               </button>
             ))}
@@ -287,41 +355,100 @@ function LandlordDashboard({ status, onNavigate }: { status: Status; onNavigate:
   );
 }
 
-function LandlordRequests({ status, onNavigate }: { status: Status; onNavigate: (view: string) => void }) {
+function LandlordRequests({
+  properties,
+  requests,
+  onNavigate,
+  onOpenRequest,
+  onStartInvitation,
+}: {
+  properties: Property[];
+  requests: VerificationRequest[];
+  onNavigate: (view: string) => void;
+  onOpenRequest: (id: string) => void;
+  onStartInvitation: (propertyId?: string) => void;
+}) {
   const [filter, setFilter] = useState("All requests");
-  const rows = [{ ...requestRows[0], status }, ...requestRows.slice(1)];
-  const filteredRows = filter === "All requests" ? rows : rows.filter((row) => (row.status ?? "Awaiting tenant") === (filter === "Completed" ? "Complete" : filter));
+  const [propertyFilter, setPropertyFilter] = useState("all");
+  const filteredRows = requests.filter((row) => {
+    const matchesStatus = filter === "All requests" || (row.status ?? "Awaiting tenant") === (filter === "Completed" ? "Complete" : filter);
+    return matchesStatus && (propertyFilter === "all" || row.propertyId === propertyFilter);
+  });
   return (
     <div className="app-shell">
       <AppHeader role="Landlord" current="landlord-requests" onNavigate={onNavigate} />
       <main className="dashboard-content">
         <div className="page-title-row">
           <div><p className="eyebrow">Landlord workspace</p><h1>Verification requests</h1></div>
-          <button className="button primary" type="button" onClick={() => onNavigate("landlord-new")}>New request</button>
+          <button className="button primary" type="button" onClick={() => onStartInvitation()}>Send tenant invite</button>
         </div>
-        <div className="filter-row" role="group" aria-label="Request filters">
-          {["All requests", "Awaiting tenant", "Under review", "Completed"].map((item) => <button className={filter === item ? "selected" : ""} type="button" key={item} onClick={() => setFilter(item)}>{item}</button>)}
+        <div className="request-controls">
+          <div className="filter-row" role="group" aria-label="Request filters">
+            {["All requests", "Awaiting tenant", "Under review", "Completed"].map((item) => <button className={filter === item ? "selected" : ""} type="button" key={item} onClick={() => setFilter(item)}>{item}</button>)}
+          </div>
+          <label className="property-filter">Property<select value={propertyFilter} onChange={(event) => setPropertyFilter(event.target.value)}><option value="all">All properties</option>{properties.map((property) => <option value={property.id} key={property.id}>{property.name}</option>)}</select></label>
         </div>
         <div className="request-table request-table-spaced" role="table" aria-label="All verification requests">
           <div className="table-head" role="row"><span>Applicant</span><span>Property · rent</span><span>Status</span><span>Last update</span><span /></div>
-          {filteredRows.map((row) => <button className="request-row" role="row" type="button" key={row.id} onClick={() => onNavigate("landlord-detail")}><span><b>{row.tenant}</b><small>{row.id}</small></span><span>{row.property}<small>{row.rent}</small></span><span><i className={statusClass(row.status ?? "Awaiting tenant")}>{row.status ?? "Awaiting tenant"}</i></span><span className="muted">{row.invited}</span><span className="row-arrow">→</span></button>)}
+          {filteredRows.map((row) => <button className="request-row" role="row" type="button" key={row.id} onClick={() => onOpenRequest(row.id)}><span><b>{row.tenant}</b><small>{row.id}</small></span><span>{row.property}<small>{row.rent}</small></span><span><i className={statusClass(row.status ?? "Awaiting tenant")}>{row.status ?? "Awaiting tenant"}</i></span><span className="muted">{row.invited}</span><span className="row-arrow">→</span></button>)}
         </div>
       </main>
     </div>
   );
 }
 
-function NewRequest({ onNavigate, onSubmit }: { onNavigate: (view: string) => void; onSubmit: () => void }) {
-  const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); onSubmit(); };
+function LandlordProperties({
+  properties,
+  requests,
+  onNavigate,
+  onStartInvitation,
+}: {
+  properties: Property[];
+  requests: VerificationRequest[];
+  onNavigate: (view: string) => void;
+  onStartInvitation: (propertyId: string) => void;
+}) {
+  return <div className="app-shell"><AppHeader role="Landlord" current="landlord-properties" onNavigate={onNavigate} /><main className="dashboard-content"><div className="page-title-row"><div><p className="eyebrow">Landlord workspace</p><h1>Properties</h1><p className="page-subtitle">Add and organize the rental properties you manage. Every tenant invitation is tied to one property.</p></div><button className="button primary" type="button" onClick={() => onNavigate("landlord-add-property")}>Add property</button></div><section className="property-list" aria-label="Your properties">{properties.map((property) => { const propertyRequests = requests.filter((request) => request.propertyId === property.id); const activeRequests = propertyRequests.filter((request) => request.status !== "Complete").length; return <article className="property-list-card" key={property.id}><div className="property-list-main"><p className="eyebrow">{property.units}</p><h2>{property.name}</h2><p>{property.address}</p><strong>JMD ${Number(property.monthlyRent).toLocaleString()} <small>standard monthly rent</small></strong></div><div className="property-list-stats"><span><b>{activeRequests}</b> active invitations</span><span><b>{propertyRequests.length}</b> total requests</span></div><div className="property-list-actions"><button className="button ghost" type="button" onClick={() => onStartInvitation(property.id)}>Send tenant invite</button><button className="text-button" type="button" onClick={() => onNavigate("landlord-requests")}>View requests →</button></div></article>; })}</section></main></div>;
+}
+
+function AddProperty({ onNavigate, onSubmit }: { onNavigate: (view: string) => void; onSubmit: (property: Omit<Property, "id">) => void }) {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    onSubmit({
+      name: String(data.get("name") ?? "New property"),
+      address: String(data.get("address") ?? ""),
+      monthlyRent: String(data.get("monthlyRent") ?? "0"),
+      units: String(data.get("units") ?? "1 unit"),
+    });
+  };
+  return <div className="app-shell"><AppHeader role="Landlord" current="landlord-properties" onNavigate={onNavigate} /><main className="form-page"><button className="back-button" type="button" onClick={() => onNavigate("landlord-properties")}>← Properties</button><div className="form-heading"><p className="eyebrow">Property portfolio</p><h1>Add a property</h1><p>Save the property once, then choose it whenever you send a tenant verification invite.</p></div><form onSubmit={submit} className="form-card"><div className="form-section"><p className="eyebrow">Property details</p><label>Property name or reference<input name="name" placeholder="e.g. Liguanea 2-bed · Unit 3" required /></label><label>Full address<input name="address" placeholder="Street, unit, parish" required /></label><label>Standard monthly rent (JMD)<input name="monthlyRent" inputMode="numeric" placeholder="e.g. 175000" required /></label><label>Units managed<select name="units" defaultValue="1 unit"><option>1 unit</option><option>2–5 units</option><option>6–20 units</option><option>21+ units</option></select></label></div><div className="form-note">A property record helps keep each invite and final verification result attached to the correct rental unit. Tenant documents remain private.</div><button className="button primary" type="submit">Save property</button></form></main></div>;
+}
+
+function NewRequest({ properties, initialPropertyId, onNavigate, onSubmit }: { properties: Property[]; initialPropertyId: string; onNavigate: (view: string) => void; onSubmit: (invitation: Invitation) => void }) {
+  const [propertyId, setPropertyId] = useState(initialPropertyId || properties[0]?.id || "");
+  const selectedProperty = properties.find((property) => property.id === propertyId) ?? properties[0];
+  const [rent, setRent] = useState(selectedProperty?.monthlyRent ?? "");
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedProperty) return;
+    const data = new FormData(event.currentTarget);
+    onSubmit({
+      tenant: String(data.get("tenant") ?? "Tenant"),
+      property: selectedProperty.address,
+      propertyId: selectedProperty.id,
+      rent: `JMD $${Number(rent).toLocaleString()} / month`,
+    });
+  };
   return (
     <div className="app-shell">
       <AppHeader role="Landlord" current="landlord-new" onNavigate={onNavigate} />
       <main className="form-page">
-        <button className="back-button" type="button" onClick={() => onNavigate("landlord-dashboard")}>← Overview</button>
-        <div className="form-heading"><p className="eyebrow">New verification request</p><h1>Invite a tenant to verify their rental application.</h1><p>Enter only what is needed to create a secure request for this property.</p></div>
+        <button className="back-button" type="button" onClick={() => onNavigate("landlord-properties")}>← Properties</button>
+        <div className="form-heading"><p className="eyebrow">New verification request</p><h1>Invite a tenant for a selected property.</h1><p>Choose a property from your portfolio, then enter only what is needed to create the secure request.</p></div>
         <form onSubmit={submit} className="form-card">
-          <div className="form-section"><p className="eyebrow">Property</p><label>Property reference<input defaultValue="Barbican 2-bed · Apt 4" required /></label><label>Property address<input defaultValue="14 Barbican Rd, Apt 4, Kingston 6" required /></label><label>Proposed monthly rent (JMD)<input defaultValue="145000" inputMode="numeric" required /></label></div>
-          <div className="form-section"><p className="eyebrow">Tenant</p><label>Full name<input defaultValue="Andre Whyte" required /></label><label>Email address<input type="email" defaultValue="andre.whyte@email.com" required /></label><label>Invitation expiry<select defaultValue="7"><option value="7">7 days</option><option value="5">5 days</option><option value="10">10 days</option></select></label></div>
+          <div className="form-section"><p className="eyebrow">Property</p><label>Choose a saved property<select value={propertyId} onChange={(event) => { const next = properties.find((property) => property.id === event.target.value); setPropertyId(event.target.value); setRent(next?.monthlyRent ?? ""); }}>{properties.map((property) => <option value={property.id} key={property.id}>{property.name}</option>)}</select></label><div className="property-context"><b>{selectedProperty?.address}</b><span>{selectedProperty?.units} · saved in your portfolio</span></div><label>Proposed monthly rent (JMD)<input value={rent} onChange={(event) => setRent(event.target.value)} inputMode="numeric" required /></label></div>
+          <div className="form-section"><p className="eyebrow">Tenant</p><label>Full name<input name="tenant" defaultValue="Andre Whyte" required /></label><label>Email address<input name="email" type="email" defaultValue="andre.whyte@email.com" required /></label><label>Invitation expiry<select name="expiry" defaultValue="7"><option value="7">7 days</option><option value="5">5 days</option><option value="10">10 days</option></select></label></div>
           <div className="confirmation-check"><input id="purpose" type="checkbox" required /><label htmlFor="purpose">I confirm this request relates to an active rental application for the property above.</label></div>
           <div className="form-note">The tenant will see the property, proposed rent, who requested the verification, what information is requested, and exactly what you will be allowed to receive.</div>
           <button className="button primary" type="submit">Review and send invitation</button>
@@ -331,22 +458,23 @@ function NewRequest({ onNavigate, onSubmit }: { onNavigate: (view: string) => vo
   );
 }
 
-function RequestConfirmation({ onNavigate }: { onNavigate: (view: string) => void }) {
+function RequestConfirmation({ request, onNavigate }: { request: VerificationRequest; onNavigate: (view: string) => void }) {
   return (
     <div className="app-shell"><AppHeader role="Landlord" current="landlord-dashboard" onNavigate={onNavigate} />
-      <main className="confirmation-page"><div className="confirmation-mark">✓</div><p className="eyebrow">Invitation sent</p><h1>Andre Whyte has been invited.</h1><p>The secure invitation was sent to <strong>a••••@email.com</strong>. It expires on 24 July 2026.</p><div className="confirmation-details"><span>Property</span><b>14 Barbican Rd, Apt 4</b><span>Rent evaluated</span><b>JMD $145,000 / month</b><span>Request reference</span><b>SHR-2417</b></div><div className="confirmation-actions"><button className="button primary" type="button" onClick={() => onNavigate("landlord-detail")}>View request</button><button className="button ghost" type="button" onClick={() => onNavigate("landlord-dashboard")}>Back to overview</button></div></main>
+      <main className="confirmation-page"><div className="confirmation-mark">✓</div><p className="eyebrow">Invitation sent</p><h1>{request.tenant} has been invited.</h1><p>The secure invitation is tied to the selected property and expires after the period you chose.</p><div className="confirmation-details"><span>Property</span><b>{request.property}</b><span>Rent evaluated</span><b>{request.rent}</b><span>Request reference</span><b>{request.id}</b></div><div className="confirmation-actions"><button className="button primary" type="button" onClick={() => onNavigate("landlord-detail")}>View request</button><button className="button ghost" type="button" onClick={() => onNavigate("landlord-dashboard")}>Back to overview</button></div></main>
     </div>
   );
 }
 
-function LandlordDetail({ status, result, onNavigate }: { status: Status; result: Result; onNavigate: (view: string) => void }) {
+function LandlordDetail({ request, result, onNavigate }: { request: VerificationRequest; result: Result; onNavigate: (view: string) => void }) {
+  const status = request.status ?? "Awaiting tenant";
   const completed = status === "Complete";
   return (
     <div className="app-shell"><AppHeader role="Landlord" current="landlord-dashboard" onNavigate={onNavigate} />
-      <main className="detail-page"><button className="back-button" type="button" onClick={() => onNavigate("landlord-dashboard")}>← All requests</button>
-        <div className="detail-header"><div><p className="eyebrow">SHR-2417</p><h1>Andre Whyte — Barbican 2-bed</h1><p>14 Barbican Rd, Apt 4, Kingston 6 · JMD $145,000 / month</p></div><i className={statusClass(status)}>{status}</i></div>
-        {completed ? <LandlordResult result={result} onNavigate={onNavigate} /> : <>
-          <section className="progress-card"><p className="eyebrow">Request progress</p><div className="timeline"><div className="done"><b>Invitation sent</b><span>6 Jul</span></div><div className="done"><b>Submission received</b><span>9 Jul</span></div><div className={status === "Under review" || status === "More information required" ? "current" : "pending"}><b>{status === "More information required" ? "More information requested" : "Under review"}</b><span>{status === "More information required" ? "Today" : "10 Jul"}</span></div><div className="pending"><b>Verification complete</b><span>—</span></div></div></section>
+      <main className="detail-page"><button className="back-button" type="button" onClick={() => onNavigate("landlord-requests")}>← All requests</button>
+        <div className="detail-header"><div><p className="eyebrow">{request.id}</p><h1>{request.tenant} — {request.property}</h1><p>{request.property} · {request.rent}</p></div><i className={statusClass(status)}>{status}</i></div>
+        {completed ? <LandlordResult request={request} result={result} onNavigate={onNavigate} /> : <>
+          <section className="progress-card"><p className="eyebrow">Request progress</p><div className="timeline"><div className="done"><b>Invitation sent</b><span>{request.invited}</span></div>{status !== "Awaiting tenant" && <div className="done"><b>Submission received</b><span>Received</span></div>}<div className={status === "Under review" || status === "More information required" ? "current" : "pending"}><b>{status === "More information required" ? "More information requested" : status === "Awaiting tenant" ? "Awaiting tenant response" : "Under review"}</b><span>{status === "More information required" ? "Today" : "—"}</span></div><div className="pending"><b>Verification complete</b><span>—</span></div></div></section>
           <section className="detail-notice"><strong>What you can see</strong><p>Progress for this property and the final verification outcome. The tenant&apos;s documents, figures, employer/reference contacts and review notes remain private.</p></section>
           <div className="detail-actions"><button className="button ghost" type="button" onClick={() => onNavigate("support")}>Contact support</button><button className="button danger" type="button" onClick={() => onNavigate("landlord-dashboard")}>Cancel request</button></div>
         </>}
@@ -355,9 +483,9 @@ function LandlordDetail({ status, result, onNavigate }: { status: Status; result
   );
 }
 
-function LandlordResult({ result, onNavigate }: { result: Result; onNavigate: (view: string) => void }) {
+function LandlordResult({ request, result, onNavigate }: { request: VerificationRequest; result: Result; onNavigate: (view: string) => void }) {
   const kind = result.startsWith("Meets") ? "result-card positive" : result === "Unable to verify" ? "result-card neutral" : "result-card negative";
-  return <section className={kind}><p className="eyebrow">Verification complete</p><h2>{result}</h2><div className="result-details"><span>Property</span><b>14 Barbican Rd, Apt 4</b><span>Rent evaluated</span><b>JMD $145,000 / month</b><span>Valid through</span><b>13 October 2026</b><span>Reference</span><b>SHR-2417-R1</b></div><p className="result-disclaimer">This is a property-specific verification result. It does not guarantee future tenancy performance and does not include the tenant&apos;s source documents or financial figures.</p><button className="button ghost" type="button" onClick={() => onNavigate("landlord-dashboard")}>Back to requests</button></section>;
+  return <section className={kind}><p className="eyebrow">Verification complete</p><h2>{result}</h2><div className="result-details"><span>Property</span><b>{request.property}</b><span>Rent evaluated</span><b>{request.rent}</b><span>Valid through</span><b>13 October 2026</b><span>Reference</span><b>{request.id}-R1</b></div><p className="result-disclaimer">This is a property-specific verification result. It does not guarantee future tenancy performance and does not include the tenant&apos;s source documents or financial figures.</p><button className="button ghost" type="button" onClick={() => onNavigate("landlord-requests")}>Back to requests</button></section>;
 }
 
 function TenantFrame({ children, step, onNavigate }: { children: ReactNode; step: number; onNavigate: (view: string) => void }) {
@@ -469,6 +597,10 @@ function RetentionQueue({ onNavigate }: { onNavigate: (view: string) => void }) 
 
 export default function Home() {
   const [view, setView] = useState("landing");
+  const [properties, setProperties] = useState<Property[]>(initialProperties);
+  const [requests, setRequests] = useState<VerificationRequest[]>(initialRequestRows);
+  const [selectedPropertyId, setSelectedPropertyId] = useState(initialProperties[0].id);
+  const [selectedRequestId, setSelectedRequestId] = useState(initialRequestRows[0].id);
   const [status, setStatus] = useState<Status>("Awaiting tenant");
   const [result, setResult] = useState<Result>("Meets the affordability requirement for this property.");
   const [adminTab, setAdminTab] = useState<AdminTab>("overview");
@@ -479,7 +611,34 @@ export default function Home() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function sendInvitation() {
+  const selectedRequest = requests.find((request) => request.id === selectedRequestId) ?? requests[0];
+
+  function openRequest(id: string) {
+    setSelectedRequestId(id);
+    navigate("landlord-detail");
+  }
+
+  function startInvitation(propertyId = selectedPropertyId) {
+    setSelectedPropertyId(propertyId);
+    navigate("landlord-new");
+  }
+
+  function addProperty(property: Omit<Property, "id">) {
+    const savedProperty = { ...property, id: `property-${Date.now()}` };
+    setProperties((current) => [...current, savedProperty]);
+    setSelectedPropertyId(savedProperty.id);
+    navigate("landlord-properties");
+  }
+
+  function sendInvitation(invitation: Invitation) {
+    const request: VerificationRequest = {
+      ...invitation,
+      id: `SHR-${2420 + requests.length}`,
+      invited: "Invitation just sent",
+      status: "Awaiting tenant",
+    };
+    setRequests((current) => [request, ...current]);
+    setSelectedRequestId(request.id);
     setStatus("Awaiting tenant");
     navigate("landlord-confirmation");
   }
@@ -487,12 +646,14 @@ export default function Home() {
   function requestMoreInformation() {
     setNeedsInfo(true);
     setStatus("More information required");
+    setRequests((current) => current.map((request) => request.id === "SHR-2417" ? { ...request, status: "More information required" } : request));
     setAdminTab("request");
   }
 
   function publishResult(choice: Result) {
     setResult(choice);
     setStatus("Complete");
+    setRequests((current) => current.map((request) => request.id === "SHR-2417" ? { ...request, status: "Complete" } : request));
     setNeedsInfo(false);
     setAdminTab("decision");
   }
@@ -502,11 +663,13 @@ export default function Home() {
   else if (view === "privacy") screen = <PrivacyPage onNavigate={navigate} />;
   else if (view === "support") screen = <SupportPage onNavigate={navigate} />;
   else if (view === "sign-in") screen = <SignIn onNavigate={navigate} />;
-  else if (view === "landlord-dashboard") screen = <LandlordDashboard status={status} onNavigate={navigate} />;
-  else if (view === "landlord-requests") screen = <LandlordRequests status={status} onNavigate={navigate} />;
-  else if (view === "landlord-new") screen = <NewRequest onNavigate={navigate} onSubmit={sendInvitation} />;
-  else if (view === "landlord-confirmation") screen = <RequestConfirmation onNavigate={navigate} />;
-  else if (view === "landlord-detail") screen = <LandlordDetail status={status} result={result} onNavigate={navigate} />;
+  else if (view === "landlord-dashboard") screen = <LandlordDashboard properties={properties} requests={requests} onNavigate={navigate} onOpenRequest={openRequest} onStartInvitation={startInvitation} />;
+  else if (view === "landlord-properties") screen = <LandlordProperties properties={properties} requests={requests} onNavigate={navigate} onStartInvitation={startInvitation} />;
+  else if (view === "landlord-add-property") screen = <AddProperty onNavigate={navigate} onSubmit={addProperty} />;
+  else if (view === "landlord-requests") screen = <LandlordRequests properties={properties} requests={requests} onNavigate={navigate} onOpenRequest={openRequest} onStartInvitation={startInvitation} />;
+  else if (view === "landlord-new") screen = <NewRequest properties={properties} initialPropertyId={selectedPropertyId} onNavigate={navigate} onSubmit={sendInvitation} />;
+  else if (view === "landlord-confirmation") screen = <RequestConfirmation request={selectedRequest} onNavigate={navigate} />;
+  else if (view === "landlord-detail") screen = <LandlordDetail request={selectedRequest} result={result} onNavigate={navigate} />;
   else if (view === "tenant-invitation") screen = <TenantInvitation onNavigate={navigate} />;
   else if (view === "tenant-consent") screen = <TenantConsent onNavigate={navigate} />;
   else if (view === "tenant-details") screen = <TenantDetails onNavigate={navigate} />;
