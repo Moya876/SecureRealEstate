@@ -1,0 +1,8 @@
+import { ReactNode } from "react";
+import { requireUser } from "@/lib/session";
+import { Brand } from "./brand";
+import { Navigation, SignOut } from "./navigation";
+export async function Workspace({ children }: { children: ReactNode }) {
+  const actor = await requireUser();
+  return <div className="app-shell"><header className="app-header workspace-header"><Brand inverse /><Navigation admin={actor.role === "admin"} /><div className="workspace-account"><span>{actor.name}</span><SignOut /></div></header><main className="dashboard-content">{children}</main></div>;
+}

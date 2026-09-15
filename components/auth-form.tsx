@@ -1,0 +1,20 @@
+"use client";
+import { FormEvent, useState } from "react";
+import Link from "next/link";
+import { authClient } from "@/lib/auth-client";
+export function AuthForm({ mode, next, token }: { mode: "sign-in" | "sign-up" | "forgot-password" | "reset-password"; next: string; token?: string }) {
+  const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [message, setMessage] = useState("");
+  const title = { "sign-in": "Welcome back", "sign-up": "Create your account", "forgot-password": "Reset your password", "reset-password": "Choose a new password" }[mode];
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(""); setMessage(""); const data = new FormData(event.currentTarget);
+    const email = String(data.get("email") || "").trim().toLowerCase(); const password = String(data.get("password") || "");
+    const callbackURL = window.location.origin + next;
+    try {
+      const result = mode === "sign-in" ? await authClient.signIn.email({ email, password, callbackURL }) : mode === "sign-up" ? await authClient.signUp.email({ email, password, name: String(data.get("name")), callbackURL }) : mode === "forgot-password" ? await authClient.requestPasswordReset({ email, redirectTo: `${window.location.origin}/reset-password?next=${encodeURIComponent(next)}` }) : await authClient.resetPassword({ newPassword: password, token: token || "" });
+      if (result.error) throw new Error(result.error.message || "Please try again.");
+      if (mode === "sign-in") window.location.assign(next);
+      else setMessage(mode === "sign-up" ? "Check your email to verify your account, then sign in." : mode === "forgot-password" ? "If this account exists, a password reset link has been requested." : "Password updated. You can now sign in.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not continue."); } finally { setBusy(false); }
+  }
+  return <form className="auth-card" onSubmit={submit}><p className="eyebrow">SecureHomeRental</p><h1>{title}</h1><p>Manage properties and rental applications with one account.</p>{mode === "sign-up" && <label>Your name<input name="name" autoComplete="name" minLength={2} required /></label>}{mode !== "reset-password" && <label>Email<input name="email" type="email" autoComplete="email" required /></label>}{mode !== "forgot-password" && <label>Password<input name="password" type="password" autoComplete={mode === "sign-in" ? "current-password" : "new-password"} minLength={12} required /><small className="helper">At least 12 characters</small></label>}{error && <p role="alert" className="form-error">{error}</p>}{message && <p role="status" className="action-success">{message}</p>}<button className="button primary full" disabled={busy} type="submit">{busy ? "Please wait…" : mode === "sign-in" ? "Sign in" : mode === "sign-up" ? "Create account" : "Continue"}</button><div className="auth-links"><Link href={`${mode === "sign-in" ? "/sign-up" : "/sign-in"}?next=${encodeURIComponent(next)}`}>{mode === "sign-in" ? "Create an account" : "Sign in"}</Link>{mode === "sign-in" && <Link href={`/forgot-password?next=${encodeURIComponent(next)}`}>Forgot password?</Link>}</div></form>;
+}

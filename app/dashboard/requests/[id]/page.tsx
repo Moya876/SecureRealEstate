@@ -1,0 +1,12 @@
+import { notFound } from "next/navigation";
+import { getLandlordRequest } from "@/lib/rental";
+import { requireUser } from "@/lib/session";
+import { AccessError } from "@/lib/policy";
+import { date, money, resultLabels, statusLabels } from "@/lib/format";
+import { ActionForm } from "@/components/action-form";
+import { cancelAction, resendAction } from "@/app/actions";
+export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string }> }) {
+  const { id } = await params; const actor = await requireUser();
+  const r = await getLandlordRequest(actor, id).catch((e) => { if (e instanceof AccessError) notFound(); throw e; }); const { notice } = await searchParams;
+  return <div className="narrow-content"><div className="detail-header"><div><p className="eyebrow">{r.id.slice(0,8).toUpperCase()}</p><h1>{r.tenantName}</h1><p>{r.propertyName} · {r.propertyAddress}</p><p>{money(r.monthlyRent)}</p></div><span className="status review">{statusLabels[r.status]}</span></div>{notice === "invited" && <p className="action-success">Invitation created and accepted by the email provider.</p>}{r.deliveryStatus === "failed" && r.status === "awaiting_tenant" && <p className="form-error">The request is saved, but the invitation email failed. Use Resend invitation to try again.</p>}{r.status === "complete" && r.result ? <section className="result-card"><p className="eyebrow">Verification result</p><h2>{resultLabels[r.result]}</h2><p>Published {date(r.resultPublishedAt)}</p><p className="helper">This result applies to the property and rent above. It does not guarantee future tenancy performance.</p></section> : <section className="progress-card"><h2>{statusLabels[r.status]}</h2><p>You can follow progress here. The tenant&apos;s source documents, financial details and review notes remain private.</p></section>}<div className="action-stack">{r.status === "awaiting_tenant" && <ActionForm className="compact-action" action={resendAction} label="Resend invitation"><input type="hidden" name="id" value={id} /></ActionForm>}{!["complete", "cancelled", "withdrawn"].includes(r.status) && <ActionForm className="compact-action" action={cancelAction} label="Cancel request" confirm="Cancel this verification request? The tenant will no longer be able to submit."><input type="hidden" name="id" value={id} /></ActionForm>}</div></div>;
+}

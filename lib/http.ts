@@ -1,0 +1,12 @@
+import { headers } from "next/headers";
+import { ZodError } from "zod";
+import { getAuth } from "./auth";
+import { appUrl } from "./env";
+import { AccessError } from "./policy";
+export async function apiActor(request: Request, mutate = false) {
+  if (mutate && request.headers.get("origin") !== appUrl()) throw new AccessError("Invalid request origin.");
+  const session = await getAuth().api.getSession({ headers: await headers() });
+  if (!session?.user.emailVerified) throw new AccessError("Sign in with a verified email address.");
+  return { ...session.user, role: session.user.role || "member" };
+}
+export function apiError(error: unknown) { return Response.json({ error: error instanceof AccessError ? error.message : error instanceof ZodError ? error.issues[0]?.message : "The request could not be completed." }, { status: error instanceof AccessError ? 403 : error instanceof ZodError ? 400 : 503 }); }

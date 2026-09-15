@@ -1,13 +1,17 @@
-import { env } from "cloudflare:workers";
-import { drizzle } from "drizzle-orm/d1";
+import "server-only";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { attachDatabasePool } from "@vercel/functions";
 import * as schema from "./schema";
-
-export function getDb() {
-  if (!env.DB) {
-    throw new Error(
-      "Cloudflare D1 binding `DB` is unavailable. Set the `d1` field in .openai/hosting.json to `DB` or let your control plane inject the real binding values before using the database."
-    );
+import { requiredEnv } from "@/lib/env";
+const globals = globalThis as unknown as { rentalPool?: Pool };
+let database: ReturnType<typeof createDatabase> | undefined;
+function createDatabase() {
+  const pool = globals.rentalPool ?? new Pool({ connectionString: requiredEnv("DATABASE_URL"), max: 5, connectionTimeoutMillis: 10000, idleTimeoutMillis: 5000 });
+  if (!globals.rentalPool) {
+    attachDatabasePool(pool);
+    globals.rentalPool = pool;
   }
-
-  return drizzle(env.DB, { schema });
+  return drizzle(pool, { schema });
 }
+export function getDb() { return database ??= createDatabase(); }

@@ -1,98 +1,136 @@
-# vinext-starter
+# SecureRealEstate
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+SecureHomeRental application.
 
-## Prerequisites
+Next.js application for private rental verification in Jamaica. Landlords manage multiple rental units and send property-specific invitations. Tenants consent, save their details, and upload evidence. Authorized reviewers publish a limited result that landlords can view.
 
-- Node.js `>=22.13.0`
+## Stack
 
-## Quick Start
+- Next.js App Router, React, TypeScript, Tailwind CSS
+- Neon PostgreSQL with Drizzle ORM and versioned SQL migrations
+- Better Auth (self-hosted in Next.js; sessions and accounts stored in Neon)
+- Resend for account verification, password resets, tenant invitations and review notifications
+- Private Cloudflare R2 bucket, accessed through the AWS S3 SDK
+- Node.js 24, npm lockfile, Vercel-compatible runtime
 
-```bash
-npm install
+The previous one-page demo is preserved in `archive/prototype.tsx` as a visual reference, outside the application routes. The live prototype has not been replaced by this conversion. Existing Vercel project linking is local to this checkout; review the target before a future deployment.
+
+## Start locally
+
+```sh
+npm ci
+cp .env.example .env.local
+# Populate .env.local with this project's credentials.
+openssl rand -base64 32
+# Use the generated value for BETTER_AUTH_SECRET.
+npm run check:env
+npm run db:migrate
 npm run dev
+```
+
+The build and local integration tests run without external credentials. Real sign-in, persistent application use, emails and R2 uploads require the configuration below. Without auth configuration the UI shows an availability page and protected routes do not open.
+
+## Service configuration
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | Neon pooled PostgreSQL connection, with TLS |
+| `DATABASE_URL_UNPOOLED` | Neon direct connection used only for migrations and Drizzle Studio |
+| `BETTER_AUTH_URL` | Exact app origin: `http://localhost:3000` locally; HTTPS on Vercel |
+| `BETTER_AUTH_SECRET` | At least 32 cryptographically random characters |
+| `RESEND_API_KEY` | Resend key permitted to send from your verified domain |
+| `RESEND_FROM_EMAIL` | Sender, e.g. `SecureHomeRental <hello@your-domain>` |
+| `R2_ACCOUNT_ID` | Cloudflare account ID |
+| `R2_ACCESS_KEY_ID` | R2 S3 API access key |
+| `R2_SECRET_ACCESS_KEY` | R2 S3 API secret |
+| `R2_BUCKET_NAME` | Private bucket for this application's documents |
+
+No secrets belong in `NEXT_PUBLIC_*`, Git, screenshots, or the browser bundle. `check:env` reports presence only. No cloud resources or credentials are provisioned by installation or build.
+
+### Neon and schema
+
+Create/select a project database and use an isolated development branch first. Set pooled and unpooled URLs. `npm run db:migrate` uses the direct URL and refuses a hostname containing `-pooler`.
+
+`db/schema.ts` contains 11 tables: the five Better Auth/rate-limit tables plus properties, verification requests, tenant submissions, documents, reviews and audit events. Application writes use transactions; row locks serialize case transitions and upload finalization.
+
+After schema changes, run `npm run db:generate`, review the SQL under `drizzle/`, and apply it to the intended branch with `npm run db:migrate`. Test migrations on a development branch before production. Do not point test fixtures at a live database.
+
+### Resend
+
+Verify your sending domain and set its sender address. The app emails account-verification and reset links through Better Auth. Invitations are saved before sending; failed sends remain visible with a retry button. Resending creates a new token and invalidates the old link.
+
+An accepted Resend API response is recorded as `sent`; it means the provider accepted the message, not proof of inbox delivery. Delivery/bounce webhook processing is not included. Review notifications use idempotency keys and can be retried by a reviewer if they fail. Review results remain saved if notification fails.
+
+### R2
+
+Create a private bucket and an R2 API token scoped to that bucket with Object Read & Write permissions. Keep public access and the `r2.dev` URL disabled.
+
+Apply `config/r2-cors.example.json` in the bucket's CORS settings after replacing `https://YOUR-APP-DOMAIN` with the exact deployed origin. Add only the local/preview origins you use. The app uses five-minute signed PUTs for uploads and one-minute signed GETs for reviewer downloads.
+
+Create a lifecycle rule deleting objects with the `staging/` prefix after one day. Only temporary uploads use that prefix. The server checks file size, MIME type and signature, then copies the upload to a separate `documents/` key using an ETag condition. Upload URLs never address finalized evidence. Download responses force attachment delivery.
+
+Superseded documents remain in private storage. Automated final-document retention/deletion and malware scanning are not implemented; agree the retention period and operational process before collecting real tenant documents. Header/signature validation is not malware scanning.
+
+## Accounts and access
+
+Create an account at `/sign-up`, verify the email, then sign in. Accounts can manage properties and receive invitations. A tenant must accept using the same verified email address as the invitation. Consent is required before details or uploads can be saved. The invitation token is random, stored only as a hash, expires, and is consumed when accepted.
+
+Reviewer access is never granted by email-domain matching or a client input. After a reviewer has registered and verified:
+
+```sh
+npm run admin:grant -- reviewer@your-domain
+```
+
+This explicitly elevates an existing verified account. Use a dedicated reviewer account: the app prevents reviewers from accessing or deciding cases where they are the landlord or tenant. Each API route/server action checks the session and case ownership; hiding controls is not the access control.
+
+Landlord data uses an explicit projection that excludes private submissions, document keys, consent details and internal notes. Published results contain only the outcome, property/rent snapshot and publication date. Editing a property does not rewrite prior requests. Final results are immutable in this version.
+
+## Routes
+
+| Route | Purpose |
+| --- | --- |
+| `/` | Public landing page |
+| `/sign-up`, `/sign-in` | Better Auth account access |
+| `/forgot-password`, `/reset-password` | Password recovery |
+| `/dashboard` | Landlord overview |
+| `/dashboard/properties` | Property portfolio, creation and editing |
+| `/dashboard/requests` | Property/status filters, invitations and results |
+| `/invite/[token]` | Verified recipient and consent gate |
+| `/tenant` | Tenant's accepted applications |
+| `/tenant/[id]` | Details, references, uploads, submission and withdrawal |
+| `/dashboard/admin` | Reviewer work queue |
+| `/dashboard/admin/[id]` | Private evidence, decision and audit activity |
+| `/api/auth/[...all]` | Better Auth handlers |
+| `/api/requests/[id]/documents` | Authorized upload initialization |
+| `/api/documents/[id]/complete` | Validate and finalize uploaded evidence |
+| `/api/documents/[id]/download` | Reviewer-only download authorization |
+
+## Verification
+
+```sh
+npm test
+npm run typecheck
+npm run lint
 npm run build
 ```
 
-This starter does not use `wrangler.jsonc`.
+The integration suite applies the actual SQL migration to an in-memory PostgreSQL engine (PGlite), exercises Better Auth registration/verification/session creation, and tests property ownership, consent, invitation expiry, upload gates, review transitions and the landlord privacy boundary. Storage tests separately exercise upload expiry, metadata/signature checks, conditional copying and private download settings. Email and object-storage providers are mocked in these local tests. Live Neon, R2 CORS/upload/download, sender delivery and deployed-cookie checks still require the project credentials.
 
-## Included Shape
+If a restricted local environment blocks Turbopack's compiler port binding, `npm run build -- --webpack` uses the supported alternative compiler. The normal build command remains unchanged.
 
-- edit site code under `app/`
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
+The package override for `@esbuild-kit/core-utils` updates Drizzle Kit's legacy loader to a patched esbuild version. Migration generation is checked with that override; do not use `npm audit fix --force` to downgrade Drizzle Kit.
 
-## Workspace Auth Headers
+## Deployment
 
-OpenAI workspace sites can read the current user's email from
-`oai-authenticated-user-email`.
+Configure the environment variables for the intended Vercel project and set `BETTER_AUTH_URL` to its exact HTTPS origin. Apply migrations explicitly to the intended Neon branch; `next build` never migrates a database. Configure the matching R2 CORS origin, verify the Resend domain and grant reviewer access after creating the account. Then deploy and exercise the three roles using synthetic documents before onboarding users.
 
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
+The current conversion is local until that setup is complete. The existing `secure-home-rental-prototype.vercel.app` deployment continues to serve the prototype.
 
-Treat the full name as optional and fall back to email when it is absent:
+## Provider references
 
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
-```
-
-## Optional Dispatch-Owned ChatGPT Sign-In
-
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
-
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
-
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
-
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
-
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
-
-## Useful Commands
-
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the starter and verify its rendered loading skeleton
-- `npm run db:generate`: generate Drizzle migrations after schema changes
-
-## Learn More
-
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+- [Better Auth Next.js integration](https://better-auth.com/docs/integrations/next)
+- [Better Auth Drizzle adapter](https://better-auth.com/docs/adapters/drizzle)
+- [Neon connection pooling](https://neon.com/docs/connect/connection-pooling)
+- [Resend Node SDK](https://resend.com/docs/send-with-nodejs)
+- [Cloudflare R2 presigned URLs](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)
+- [Cloudflare R2 CORS](https://developers.cloudflare.com/r2/buckets/cors/)
