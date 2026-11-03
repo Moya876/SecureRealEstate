@@ -4,6 +4,12 @@ SecureHomeRental application.
 
 Next.js application for private rental verification in Jamaica. Landlords manage multiple rental units and send property-specific invitations. Tenants consent, save their details, and upload evidence. Authorized reviewers publish a limited result that landlords can view.
 
+Tenants can also register without an invitation and choose **Start free verification** in their tenant workspace. Independent verification is free during testing, with no payment integration. The tenant supplies a property description, address, and proposed monthly rent, gives consent, and follows the same evidence and review workflow. These requests have no landlord or portfolio property owner; reviewers and shared results explicitly identify the property details as tenant-supplied. Independent final-result notifications go to the tenant.
+
+After a completed review, a tenant may explicitly opt in to a seven-day sharing link for a landlord outside the platform. Recipients do not need an account. The link shows only the tenant name, property/address, proposed rent, final outcome, and publication date. Private documents, exact income, bank details, contacts, and internal notes are excluded. Tokens are random and stored only as hashes. Creating another link invalidates the old link; tenants can also revoke sharing. Shared pages are dynamic, excluded from indexing, and use a no-referrer policy.
+
+Apply the new migration (`npm run db:migrate`) to the intended development/test database before using independent verification or sharing. No live database migration or deployment is performed by the build or tests.
+
 ## Stack
 
 - Next.js App Router, React, TypeScript, Tailwind CSS
@@ -97,7 +103,9 @@ Landlord data uses an explicit projection that excludes private submissions, doc
 | `/dashboard/requests` | Property/status filters, invitations and results |
 | `/invite/[token]` | Verified recipient and consent gate |
 | `/tenant` | Tenant's accepted applications |
+| `/tenant/new` | Free tenant-initiated verification and consent, without an invitation |
 | `/tenant/[id]` | Details, references, uploads, submission and withdrawal |
+| `/results/[token]` | Optional, expiring tenant-shared final result; no recipient account required |
 | `/dashboard/admin` | Reviewer work queue |
 | `/dashboard/admin/[id]` | Private evidence, decision and audit activity |
 | `/api/auth/[...all]` | Better Auth handlers |

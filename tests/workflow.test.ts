@@ -45,6 +45,57 @@ async function submittedCase() {
   await rental.submitForReview(tenant, created.id); return created;
 }
 describe("persistent rental workflow and privacy", () => {
+  it("starts an independent application only after verification and consent, without creating landlord property records", async () => {
+    const input = { tenantName: "Test Tenant", propertyName: "Target apartment", propertyAddress: "Kingston, Jamaica", monthlyRent: 120000, consent: true, landlordId: landlord.id, tenantId: other.id };
+    await expect(rental.startTenantVerification({ ...tenant, emailVerified: false }, input)).rejects.toThrow();
+    await expect(rental.startTenantVerification(tenant, { ...input, consent: false })).rejects.toThrow();
+    await expect(rental.startTenantVerification(tenant, { ...input, monthlyRent: 0 })).rejects.toThrow();
+    expect(await database.select().from(schema.requests)).toHaveLength(0);
+    const id = await rental.startTenantVerification(tenant, input);
+    const [stored] = await database.select().from(schema.requests).where(eq(schema.requests.id, id));
+    expect(stored).toMatchObject({ landlordId: null, propertyId: null, tenantId: tenant.id, status: "in_progress", tokenHash: null, monthlyRent: 120000 });
+    expect(await database.select().from(schema.properties)).toHaveLength(0);
+    expect((await rental.tenantCase(tenant, id)).details.consentVersion).toBe("2026-11-independent-v1");
+    await expect(rental.tenantCase(other, id)).rejects.toThrow();
+    await expect(rental.getLandlordRequest(landlord, id)).rejects.toThrow();
+    expect(await rental.listLandlordRequests(tenant)).toEqual([]);
+    await expect(rental.shareTenantResult(tenant, id, true)).rejects.toThrow();
+    await expect(rental.submitForReview(tenant, id)).rejects.toThrow();
+  });
+  it("reviews independent submissions and shares only an explicitly authorized, expiring result", async () => {
+    const id = await rental.startTenantVerification(tenant, { tenantName: "Test Tenant", propertyName: "Target apartment", propertyAddress: "Kingston, Jamaica", monthlyRent: 120000, consent: true });
+    await rental.saveSubmission(tenant, id, details);
+    for (const kind of ["identity", "employment", "bank_statement"]) {
+      const upload = await rental.beginUpload(tenant, id, { kind, filename: `${kind}.pdf`, mimeType: "application/pdf", size: 100 });
+      await rental.completeUpload(tenant, upload.id);
+    }
+    await rental.submitForReview(tenant, id);
+    expect((await rental.reviewQueue(admin)).map((r) => r.id)).toContain(id);
+    expect(await rental.reviewQueue({ ...tenant, role: "admin" })).toEqual([]);
+    await expect(rental.adminCase({ ...tenant, role: "admin" }, id)).rejects.toThrow();
+    await rental.publishReview(admin, id, { outcome: "needs_information", internalNotes: "Private reference information", tenantMessage: "Please check your reference." });
+    expect(providers.sendEmail.mock.lastCall?.[0]).toMatchObject({ to: tenant.email });
+    await rental.submitForReview(tenant, id);
+    await rental.publishReview(admin, id, { outcome: "meets_requirement", internalNotes: "Private bank and income assessment" });
+    expect(providers.sendEmail.mock.lastCall?.[0]).toMatchObject({ to: tenant.email });
+    expect(providers.sendEmail.mock.lastCall?.[0].text).toContain(`/tenant/${id}`);
+    await expect(rental.shareTenantResult(other, id, true)).rejects.toThrow();
+    await expect(rental.shareTenantResult(tenant, id, false)).rejects.toThrow();
+    const token = (await rental.shareTenantResult(tenant, id, true)).split("/").pop()!;
+    const shared = await rental.sharedTenantResult(token);
+    expect(shared).toMatchObject({ tenantName: "Test Tenant", monthlyRent: 120000, result: "meets_requirement", tenantInitiated: true });
+    expect(Object.keys(shared).sort()).toEqual(["tenantName", "propertyName", "propertyAddress", "monthlyRent", "result", "resultPublishedAt", "expiresAt", "tenantInitiated"].sort());
+    expect(JSON.stringify(shared)).not.toMatch(/hr@example.com|Private bank|internalNotes|objectKey|employerEmail/);
+    await expect(rental.revokeTenantResult(other, id)).rejects.toThrow();
+    const replacement = (await rental.shareTenantResult(tenant, id, true)).split("/").pop()!;
+    await expect(rental.sharedTenantResult(token)).rejects.toThrow();
+    await database.update(schema.requests).set({ resultShareExpiresAt: new Date(0) }).where(eq(schema.requests.id, id));
+    await expect(rental.sharedTenantResult(replacement)).rejects.toThrow();
+    const current = (await rental.shareTenantResult(tenant, id, true)).split("/").pop()!;
+    await rental.revokeTenantResult(tenant, id);
+    await expect(rental.sharedTenantResult(current)).rejects.toThrow();
+    await expect(rental.sharedTenantResult("invalid")).rejects.toThrow();
+  });
   it("isolates properties and preserves request snapshots across property edits", async () => {
     const { property, id } = await invitation();
     await expect(rental.saveProperty(other, { ...property, name: "Hijacked" }, property.id)).rejects.toThrow();

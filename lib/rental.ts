@@ -1,10 +1,10 @@
 import "server-only";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, or, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { properties, requests, submissions, documents, reviews, auditEvents, user } from "@/db/schema";
 import { AccessError, Actor, canEditSubmission, canReview, isTenant, publicRequest, requireAdminRole } from "./policy";
-import { invitationInput, propertyInput, submissionInput, uploadInput, documentKinds, reviewInput } from "./validation";
+import { invitationInput, propertyInput, submissionInput, uploadInput, documentKinds, reviewInput, tenantStartInput } from "./validation";
 import { appUrl } from "./env";
 import { sendEmail } from "./email";
 import { deleteStaging, finalizeUpload, signDownload, signUpload } from "./storage";
@@ -80,6 +80,17 @@ export async function acceptInvitation(actor: Actor, token: string, consent: boo
   });
 }
 export async function listTenantRequests(actor: Actor) { verified(actor); return (await getDb().select().from(requests).where(eq(requests.tenantId, actor.id)).orderBy(desc(requests.createdAt))).map(publicRequest); }
+export async function startTenantVerification(actor: Actor, input: unknown) {
+  verified(actor);
+  const { consent, ...value } = tenantStartInput.parse(input);
+  await throttle(`tenant-start:${actor.id}`, 5);
+  return getDb().transaction(async (tx) => {
+    const [request] = await tx.insert(requests).values({ ...value, tenantId: actor.id, tenantEmail: actor.email.toLowerCase(), status: "in_progress", deliveryStatus: "not_applicable", expiresAt: new Date(), }).returning();
+    await tx.insert(submissions).values({ requestId: request.id, legalName: value.tenantName, consentAt: new Date(), consentVersion: "2026-11-independent-v1" });
+    await tx.insert(auditEvents).values({ actorId: actor.id, requestId: request.id, action: "tenant.verification_started", metadata: { consent: String(consent), version: "2026-11-independent-v1" } });
+    return request.id;
+  });
+}
 export async function tenantCase(actor: Actor, id: string) {
   const [request] = await getDb().select().from(requests).where(and(eq(requests.id, id), eq(requests.tenantId, actor.id)));
   if (!request || !isTenant(actor, request)) throw new AccessError();
@@ -88,7 +99,7 @@ export async function tenantCase(actor: Actor, id: string) {
     getDb().select({ id: documents.id, kind: documents.kind, filename: documents.filename, size: documents.size }).from(documents).where(and(eq(documents.requestId, id), eq(documents.state, "ready"))),
     getDb().select({ tenantMessage: reviews.tenantMessage }).from(reviews).where(eq(reviews.requestId, id)),
   ]);
-  return { request: publicRequest(request), details, files, tenantMessage: request.status === "needs_information" ? review?.tenantMessage : undefined };
+  return { request: publicRequest(request), details, files, shareExpiresAt: request.resultShareExpiresAt, tenantMessage: request.status === "needs_information" ? review?.tenantMessage : undefined };
 }
 export async function saveSubmission(actor: Actor, id: string, input: unknown) {
   const value = submissionInput.parse(input);
@@ -150,7 +161,7 @@ export async function closeRequest(actor: Actor, id: string, kind: "cancelled" |
 }
 export async function reviewQueue(actor: Actor) {
   requireAdminRole(actor);
-  return (await getDb().select().from(requests).where(and(inArray(requests.status, ["under_review", "needs_information", "complete"]), ne(requests.landlordId, actor.id), ne(requests.tenantId, actor.id))).orderBy(desc(requests.submittedAt))).map(publicRequest);
+  return (await getDb().select().from(requests).where(and(inArray(requests.status, ["under_review", "needs_information", "complete"]), or(isNull(requests.landlordId), ne(requests.landlordId, actor.id)), ne(requests.tenantId, actor.id))).orderBy(desc(requests.submittedAt))).map(publicRequest);
 }
 export async function adminCase(actor: Actor, id: string) {
   requireAdminRole(actor);
@@ -186,14 +197,43 @@ export async function publishReview(actor: Actor, id: string, input: unknown) {
 export async function notifyReview(actor: Actor, id: string) {
   await adminCase(actor, id);
   const [request] = await getDb().select().from(requests).where(eq(requests.id, id));
-  const [landlord] = await getDb().select().from(user).where(eq(user.id, request.landlordId));
+  const [landlord] = request.landlordId ? await getDb().select().from(user).where(eq(user.id, request.landlordId)) : [];
   if (!["complete", "needs_information"].includes(request.status)) throw new AccessError();
   try {
     await throttle(`notify:${actor.id}:${id}:${request.status}`, 1);
-    const tenantOnly = request.status === "needs_information";
-    await sendEmail({ to: tenantOnly ? request.tenantEmail : landlord.email, subject: "Your rental verification has an update", text: `Sign in to view an update to your rental verification:\n${appUrl()}${tenantOnly ? `/tenant/${id}` : `/dashboard/requests/${id}`}`, key: `update/${id}/${request.updatedAt.getTime()}` });
+    const tenantOnly = request.status === "needs_information" || !landlord;
+    await sendEmail({ to: tenantOnly ? request.tenantEmail : landlord!.email, subject: "Your rental verification has an update", text: `Sign in to view an update to your rental verification:\n${appUrl()}${tenantOnly ? `/tenant/${id}` : `/dashboard/requests/${id}`}`, key: `update/${id}/${request.updatedAt.getTime()}` });
     await getDb().insert(auditEvents).values({ actorId: actor.id, requestId: id, action: "notification.accepted_by_provider" }); return true;
   } catch {
     await getDb().insert(auditEvents).values({ actorId: actor.id, requestId: id, action: "notification.failed" }); return false;
   }
+}
+export async function shareTenantResult(actor: Actor, id: string, consent: boolean) {
+  verified(actor);
+  if (!consent) throw new AccessError("Confirm what you want to share first.");
+  await throttle(`result-share:${actor.id}`, 10);
+  const token = randomBytes(32).toString("base64url");
+  await getDb().transaction(async (tx) => {
+    const [request] = await tx.select().from(requests).where(eq(requests.id, id)).for("update");
+    if (!request || !isTenant(actor, request) || request.status !== "complete" || !request.result) throw new AccessError("Only your completed results can be shared.");
+    await tx.update(requests).set({ resultShareTokenHash: hashToken(token), resultShareExpiresAt: new Date(Date.now() + 7 * 86400000) }).where(eq(requests.id, id));
+    await tx.insert(auditEvents).values({ actorId: actor.id, requestId: id, action: "result.sharing_enabled" });
+  });
+  return `${appUrl()}/results/${token}`;
+}
+export async function revokeTenantResult(actor: Actor, id: string) {
+  verified(actor);
+  await getDb().transaction(async (tx) => {
+    const [request] = await tx.select().from(requests).where(eq(requests.id, id)).for("update");
+    if (!request || !isTenant(actor, request)) throw new AccessError();
+    await tx.update(requests).set({ resultShareTokenHash: null, resultShareExpiresAt: null }).where(eq(requests.id, id));
+    await tx.insert(auditEvents).values({ actorId: actor.id, requestId: id, action: "result.sharing_revoked" });
+  });
+}
+export async function sharedTenantResult(token: string) {
+  if (!/^[\w-]{43}$/.test(token)) throw new AccessError();
+  const [request] = await getDb().select({ tenantName: requests.tenantName, propertyName: requests.propertyName, propertyAddress: requests.propertyAddress, monthlyRent: requests.monthlyRent, result: requests.result, resultPublishedAt: requests.resultPublishedAt, expiresAt: requests.resultShareExpiresAt, landlordId: requests.landlordId }).from(requests).where(and(eq(requests.resultShareTokenHash, hashToken(token)), eq(requests.status, "complete")));
+  if (!request || !request.result || !request.expiresAt || request.expiresAt <= new Date()) throw new AccessError();
+  const { landlordId, ...result } = request;
+  return { ...result, tenantInitiated: landlordId === null };
 }

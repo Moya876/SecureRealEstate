@@ -27,7 +27,8 @@ export const properties = pgTable("properties", {
   id: id(), landlordId: text("landlord_id").notNull().references(() => user.id), name: text("name").notNull(), address: text("address").notNull(), monthlyRent: integer("monthly_rent").notNull(), unit: text("unit").notNull().default(""), createdAt: createdAt(), updatedAt: updatedAt(),
 }, (t) => [index("properties_landlord_idx").on(t.landlordId)]);
 export const requests = pgTable("verification_requests", {
-  id: id(), propertyId: text("property_id").notNull().references(() => properties.id), landlordId: text("landlord_id").notNull().references(() => user.id), tenantId: text("tenant_id").references(() => user.id), tenantName: text("tenant_name").notNull(), tenantEmail: text("tenant_email").notNull(),
+  id: id(), propertyId: text("property_id").references(() => properties.id), landlordId: text("landlord_id").references(() => user.id), tenantId: text("tenant_id").references(() => user.id), tenantName: text("tenant_name").notNull(), tenantEmail: text("tenant_email").notNull(),
+  resultShareTokenHash: text("result_share_token_hash").unique(), resultShareExpiresAt: timestamp("result_share_expires_at", { withTimezone: true }),
   // Property and rent snapshots keep previous verification results stable after edits.
   propertyName: text("property_name").notNull(), propertyAddress: text("property_address").notNull(), monthlyRent: integer("monthly_rent").notNull(), status: requestStatus("status").notNull().default("awaiting_tenant"), tokenHash: text("token_hash").unique(), expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   deliveryStatus: text("delivery_status").notNull().default("pending"), emailMessageId: text("email_message_id"), result: verificationResult("result"), resultPublishedAt: timestamp("result_published_at", { withTimezone: true }), submittedAt: timestamp("submitted_at", { withTimezone: true }), createdAt: createdAt(), updatedAt: updatedAt(),

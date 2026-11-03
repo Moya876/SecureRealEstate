@@ -438,6 +438,8 @@ a.button, a.wordmark, a.request-row { text-decoration: none; }
 .document-download { display: flex; justify-content: space-between; gap: 15px; padding: 14px 0; border-top: 1px solid var(--line); }.document-download strong { font-size: 13px; }.document-download p { margin-bottom: 0; overflow-wrap: anywhere; }
 .preserve-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
 .form-card label { min-width: 0; }
+.consent-row { display: flex; align-items: flex-start; gap: 12px; margin: 20px 0; color: var(--text); font-size: 14px; }
+.consent-row input[type="checkbox"] { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 2px; }
 .form-card .button { margin-top: 12px; }
 @media (max-width: 1100px) { .workspace-header nav { display: flex; width: 100%; flex-basis: 100%; order: 3; overflow-x: auto; }.workspace-account span { display: none; } }
 @media (max-width: 760px) { .review-workspace { grid-template-columns: 1fr; }.workspace-header { padding: 14px 16px 4px; }.workspace-header nav { gap: 18px; }.workspace-header .wordmark { font-size: 14px; }.header-signout { font-size: 11px; }.detail-header { flex-direction: column; align-items: start; }.details-grid > div { grid-template-columns: 1fr; gap: 4px; }.filter-row { max-width: 100%; }.timeline > div { grid-template-columns: 15px 1fr; }.timeline span { grid-column: 2; } }

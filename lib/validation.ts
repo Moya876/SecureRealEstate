@@ -1,6 +1,7 @@
 import { z } from "zod";
 export const propertyInput = z.object({ name: z.string().trim().min(2).max(120), address: z.string().trim().min(5).max(300), unit: z.string().trim().max(60).default(""), monthlyRent: z.coerce.number().int().min(1).max(100000000) });
 export const invitationInput = z.object({ propertyId: z.string().uuid(), tenantName: z.string().trim().min(2).max(120), tenantEmail: z.email().trim().toLowerCase().max(254), monthlyRent: z.coerce.number().int().min(1).max(100000000), expiryDays: z.coerce.number().int().min(1).max(14) });
+export const tenantStartInput = z.object({ tenantName: z.string().trim().min(2).max(120), propertyName: z.string().trim().min(2).max(120), propertyAddress: z.string().trim().min(5).max(300), monthlyRent: z.coerce.number().int().min(1).max(100000000), consent: z.literal(true) });
 export const submissionInput = z.object({ legalName: z.string().trim().min(2).max(150), phone: z.string().trim().min(7).max(40), currentAddress: z.string().trim().min(5).max(300), employmentStatus: z.enum(["employed", "self_employed", "other"]), employerName: z.string().trim().min(2).max(150), employerEmail: z.email().trim().toLowerCase().max(254), previousLandlordName: z.string().trim().min(2).max(150), previousLandlordPhone: z.string().trim().min(7).max(40) });
 export const documentKinds = ["identity", "employment", "bank_statement"] as const;
 export const maxFileSize = 10 * 1024 * 1024;
