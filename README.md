@@ -1,6 +1,6 @@
 # SecureRealEstate
 
-SecureHomeRental application.
+Secure Home Rental application.
 
 Next.js application for private rental verification in Jamaica. Landlords manage multiple rental units and send property-specific invitations. Tenants consent, save their details, and upload evidence. Authorized reviewers publish a limited result that landlords can view.
 
@@ -19,7 +19,7 @@ Apply the new migration (`npm run db:migrate`) to the intended development/test 
 - Private Cloudflare R2 bucket, accessed through the AWS S3 SDK
 - Node.js 24, npm lockfile, Vercel-compatible runtime
 
-The previous one-page demo is preserved in `archive/prototype.tsx` as a visual reference, outside the application routes. The live prototype has not been replaced by this conversion. Existing Vercel project linking is local to this checkout; review the target before a future deployment.
+The previous one-page demo is preserved in `archive/prototype.tsx` as a visual reference, outside the application routes.
 
 ## Start locally
 
@@ -73,7 +73,9 @@ Create a private bucket and an R2 API token scoped to that bucket with Object Re
 
 Apply `config/r2-cors.example.json` in the bucket's CORS settings after replacing `https://YOUR-APP-DOMAIN` with the exact deployed origin. Add only the local/preview origins you use. The app uses five-minute signed PUTs for uploads and one-minute signed GETs for reviewer downloads.
 
-Create a lifecycle rule deleting objects with the `staging/` prefix after one day. Only temporary uploads use that prefix. The server checks file size, MIME type and signature, then copies the upload to a separate `documents/` key using an ETag condition. Upload URLs never address finalized evidence. Download responses force attachment delivery.
+Create a lifecycle rule deleting objects with the `staging/` prefix after one day. Only temporary uploads use that prefix. The server checks file size, MIME type and signature, then copies the upload to a separate `documents/` key using an ETag condition. Upload URLs never address finalized evidence. Download responses force attachment delivery and preserve the original filename.
+
+Reviewers can select and preview PDF, JPG and PNG evidence inside a submitted case. Preview bytes stream through a session-authorized application endpoint; no public bucket or browser CORS permission is needed for previews. Each preview and download authorization is audited. Preview failures show a retry control and the original download remains available. Pending/superseded uploads, withdrawn/cancelled applications, unverified accounts, and tenant/landlord parties cannot use the reviewer preview endpoint.
 
 Superseded documents remain in private storage. Automated final-document retention/deletion and malware scanning are not implemented; agree the retention period and operational process before collecting real tenant documents. Header/signature validation is not malware scanning.
 
@@ -111,6 +113,7 @@ Landlord data uses an explicit projection that excludes private submissions, doc
 | `/api/auth/[...all]` | Better Auth handlers |
 | `/api/requests/[id]/documents` | Authorized upload initialization |
 | `/api/documents/[id]/complete` | Validate and finalize uploaded evidence |
+| `/api/documents/[id]/preview` | Session-authorized private reviewer preview |
 | `/api/documents/[id]/download` | Reviewer-only download authorization |
 
 ## Verification
@@ -132,7 +135,9 @@ The package override for `@esbuild-kit/core-utils` updates Drizzle Kit's legacy 
 
 Configure the environment variables for the intended Vercel project and set `BETTER_AUTH_URL` to its exact HTTPS origin. Apply migrations explicitly to the intended Neon branch; `next build` never migrates a database. Configure the matching R2 CORS origin, verify the Resend domain and grant reviewer access after creating the account. Then deploy and exercise the three roles using synthetic documents before onboarding users.
 
-The current conversion is local until that setup is complete. The existing `secure-home-rental-prototype.vercel.app` deployment continues to serve the prototype.
+The Next.js app is deployed at [Secure Home Rental](https://secure-home-rental-prototype.vercel.app). The production database migrations have been applied. Browser uploads still need the production origin in the private bucket CORS rules. Provision a verified reviewer account before testing the upload and review flow end to end.
+
+Use **Theme** to preview preset palettes or a custom color. The browser saves the selection locally.
 
 ## Provider references
 

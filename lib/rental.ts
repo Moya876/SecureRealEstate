@@ -7,7 +7,7 @@ import { AccessError, Actor, canEditSubmission, canReview, isTenant, publicReque
 import { invitationInput, propertyInput, submissionInput, uploadInput, documentKinds, reviewInput, tenantStartInput } from "./validation";
 import { appUrl } from "./env";
 import { sendEmail } from "./email";
-import { deleteStaging, finalizeUpload, signDownload, signUpload } from "./storage";
+import { deleteStaging, finalizeUpload, readDocument, signDownload, signUpload } from "./storage";
 import { throttle } from "./rate-limit";
 
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -175,12 +175,22 @@ export async function adminCase(actor: Actor, id: string) {
   ]);
   return { request: publicRequest(request), details, files, review, audit };
 }
-export async function documentDownload(actor: Actor, id: string) {
+async function authorizeDocument(actor: Actor, id: string, action: string) {
   requireAdminRole(actor);
   const [doc] = await getDb().select().from(documents).where(and(eq(documents.id, id), eq(documents.state, "ready")));
-  if (!doc) throw new AccessError(); await adminCase(actor, doc.requestId);
-  await getDb().insert(auditEvents).values({ actorId: actor.id, requestId: doc.requestId, action: "document.download_authorized", metadata: { documentId: id } });
-  return signDownload(doc.objectKey);
+  if (!doc) throw new AccessError();
+  await adminCase(actor, doc.requestId);
+  await getDb().insert(auditEvents).values({ actorId: actor.id, requestId: doc.requestId, action, metadata: { documentId: id } });
+  return doc;
+}
+export async function documentDownload(actor: Actor, id: string) {
+  const doc = await authorizeDocument(actor, id, "document.download_authorized");
+  return signDownload(doc.objectKey, doc.filename);
+}
+export async function documentPreview(actor: Actor, id: string) {
+  const doc = await authorizeDocument(actor, id, "document.preview_authorized");
+  if (!["application/pdf", "image/jpeg", "image/png"].includes(doc.mimeType)) throw new AccessError("This document type cannot be previewed.");
+  return { body: await readDocument(doc.objectKey, doc.size), mimeType: doc.mimeType };
 }
 export async function publishReview(actor: Actor, id: string, input: unknown) {
   requireAdminRole(actor); const value = reviewInput.parse(input);

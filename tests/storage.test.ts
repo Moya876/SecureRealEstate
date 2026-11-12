@@ -7,7 +7,7 @@ vi.mock("@aws-sdk/client-s3", async (importOriginal) => {
   return { ...original, S3Client: class { send = sdk.send; } };
 });
 vi.mock("@aws-sdk/s3-request-presigner", () => ({ getSignedUrl: sdk.sign }));
-import { finalizeUpload, signDownload, signUpload } from "@/lib/storage";
+import { finalizeUpload, readDocument, signDownload, signUpload } from "@/lib/storage";
 
 const doc = { stagingKey: "staging/case/file", objectKey: "documents/case/file", mimeType: "application/pdf", size: 100 };
 beforeEach(() => {
@@ -57,6 +57,30 @@ describe("private R2 storage boundary", () => {
     sdk.send.mockResolvedValueOnce({ Body: { transformToByteArray: async () => Buffer.from("%PDF-1.7") } });
     sdk.send.mockRejectedValueOnce(new Error("PreconditionFailed"));
     await expect(finalizeUpload(doc)).rejects.toThrow("PreconditionFailed");
+  });
+  it("reads the finalized object for a session-authorized preview", async () => {
+    sdk.send.mockResolvedValueOnce({ ContentLength: 100, Body: { transformToWebStream: () => new Blob([new Uint8Array(100)]).stream() } });
+    const stream = await readDocument(doc.objectKey, 100);
+    expect((await new Response(stream).arrayBuffer()).byteLength).toBe(100);
+    expect(sdk.send.mock.calls[0][0].input).toMatchObject({ Key: doc.objectKey });
+  });
+  it("streams valid files above the buffered-function response limit", async () => {
+    const size = 6 * 1024 * 1024;
+    sdk.send.mockResolvedValueOnce({ ContentLength: size, Body: { transformToWebStream: () => new Blob([new Uint8Array(size)]).stream() } });
+    const stream = await readDocument(doc.objectKey, size);
+    expect(stream).toBeInstanceOf(ReadableStream);
+    expect((await new Response(stream).arrayBuffer()).byteLength).toBe(size);
+  });
+  it("rejects unavailable or truncated preview content", async () => {
+    sdk.send.mockResolvedValueOnce({});
+    await expect(readDocument(doc.objectKey, 100)).rejects.toThrow("unavailable");
+    sdk.send.mockResolvedValueOnce({ ContentLength: 50, Body: { transformToWebStream: () => new Blob([new Uint8Array(50)]).stream() } });
+    await expect(readDocument(doc.objectKey, 100)).rejects.toThrow("does not match");
+  });
+  it("preserves the original download filename without allowing header injection", async () => {
+    await signDownload(doc.objectKey, "Tenant's ID – final.pdf");
+    const [, command] = sdk.sign.mock.calls[0];
+    expect(command.input.ResponseContentDisposition).toBe("attachment; filename=\"document\"; filename*=UTF-8''Tenant%27s%20ID%20%E2%80%93%20final.pdf");
   });
   it("uses short-lived attachment downloads with no-store caching", async () => {
     await signDownload(doc.objectKey);

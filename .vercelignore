@@ -1,0 +1,12 @@
+.git
+.vercel
+.env*
+node_modules
+.next
+output
+outputs
+work
+archive
+.playwright-mcp
+.playwright-cli
+*.tsbuildinfo

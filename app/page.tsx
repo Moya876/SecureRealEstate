@@ -1,3 +1,4 @@
+import { brandName } from "@/lib/brand";
 import Image from "next/image";
 import Link from "next/link";
 import { Brand } from "@/components/brand";
@@ -48,7 +49,7 @@ export default function Home() {
           </div>
         </section>
       </main>
-      <footer className="public-footer">SecureHomeRental · Jamaica · <Link href="/privacy">Privacy</Link> · <Link href="/help">Help</Link></footer>
+      <footer className="public-footer">{brandName} · Jamaica · <Link href="/privacy">Privacy</Link> · <Link href="/help">Help</Link></footer>
     </div>
   );
 }

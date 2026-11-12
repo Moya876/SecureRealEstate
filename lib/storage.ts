@@ -25,7 +25,22 @@ export async function deleteStaging(key: string) {
   const { client, bucket } = storage();
   await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
 }
-export async function signDownload(key: string) {
+export async function signDownload(key: string, filename?: string) {
+  const encoded = filename && encodeURIComponent(filename).replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+  const disposition = encoded ? `attachment; filename="document"; filename*=UTF-8''${encoded}` : "attachment";
   const { client, bucket } = storage();
-  return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key, ResponseContentDisposition: "attachment", ResponseCacheControl: "private, no-store" }), { expiresIn: 60 });
+  return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key, ResponseContentDisposition: disposition, ResponseCacheControl: "private, no-store" }), { expiresIn: 60 });
+}
+
+// Read through the application so previews use the reviewer's session, not a public storage URL.
+export async function readDocument(key: string, expectedSize: number) {
+  const { client, bucket } = storage();
+  const object = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+  if (!object.Body) throw new Error("Document content is unavailable.");
+  if (object.ContentLength !== expectedSize || expectedSize > maxFileSize) {
+    await object.Body.transformToWebStream().cancel();
+    throw new Error("Document content does not match the uploaded file.");
+  }
+  // Stream 10 MB evidence without Vercel's buffered-response payload limit.
+  return object.Body.transformToWebStream();
 }

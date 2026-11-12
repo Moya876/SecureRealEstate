@@ -1,6 +1,6 @@
-import { loadEnvConfig } from "@next/env";
+import nextEnv from "@next/env";
 import { Pool } from "pg";
-loadEnvConfig(process.cwd());
+nextEnv.loadEnvConfig(process.cwd());
 const email = process.argv[2]?.trim().toLowerCase();
 if (!email || !email.includes("@")) throw new Error("Usage: npm run admin:grant -- reviewer@example.com");
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not set.");

@@ -7,9 +7,9 @@ import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { Actor } from "@/lib/policy";
 
-const providers = vi.hoisted(() => ({ sendEmail: vi.fn(), signUpload: vi.fn(), finalizeUpload: vi.fn(), deleteStaging: vi.fn(), signDownload: vi.fn() }));
+const providers = vi.hoisted(() => ({ sendEmail: vi.fn(), signUpload: vi.fn(), finalizeUpload: vi.fn(), deleteStaging: vi.fn(), readDocument: vi.fn(), signDownload: vi.fn() }));
 vi.mock("@/lib/email", () => ({ sendEmail: providers.sendEmail }));
-vi.mock("@/lib/storage", () => ({ signUpload: providers.signUpload, finalizeUpload: providers.finalizeUpload, deleteStaging: providers.deleteStaging, signDownload: providers.signDownload }));
+vi.mock("@/lib/storage", () => ({ signUpload: providers.signUpload, finalizeUpload: providers.finalizeUpload, deleteStaging: providers.deleteStaging, readDocument: providers.readDocument, signDownload: providers.signDownload }));
 const postgres = new PGlite();
 const database = drizzle(postgres, { schema });
 vi.mock("@/db", () => ({ getDb: () => database }));
@@ -27,7 +27,7 @@ beforeEach(async () => {
   await postgres.exec('TRUNCATE TABLE auth_user CASCADE');
   await postgres.exec('TRUNCATE TABLE auth_rate_limit, auth_verification');
   await database.insert(schema.user).values([landlord, other, tenant, admin].map((a) => ({ ...a, name: a.email.split("@")[0] })));
-  vi.clearAllMocks(); providers.sendEmail.mockResolvedValue("test-message-id"); providers.signUpload.mockResolvedValue("https://storage.example.com/signed-put"); providers.finalizeUpload.mockResolvedValue(undefined); providers.deleteStaging.mockResolvedValue(undefined); providers.signDownload.mockResolvedValue("https://storage.example.com/signed-get");
+  vi.clearAllMocks(); providers.sendEmail.mockResolvedValue("test-message-id"); providers.signUpload.mockResolvedValue("https://storage.example.com/signed-put"); providers.finalizeUpload.mockResolvedValue(undefined); providers.deleteStaging.mockResolvedValue(undefined); providers.readDocument.mockImplementation(async () => new Blob([new Uint8Array(100)]).stream()); providers.signDownload.mockResolvedValue("https://storage.example.com/signed-get");
 });
 afterAll(async () => { await postgres.close(); });
 async function invitation() {
@@ -156,6 +156,37 @@ describe("persistent rental workflow and privacy", () => {
     expect(JSON.stringify(visible)).not.toMatch(/hr@example.com|Private financial|internalNotes|objectKey|employerEmail|bank_statement/);
     await expect(rental.publishReview(admin, id, { outcome: "does_not_meet", internalNotes: "Should not overwrite a final result" })).rejects.toThrow();
     await expect(rental.beginUpload(tenant, id, { kind: "identity", filename: "id.pdf", mimeType: "application/pdf", size: 100 })).rejects.toThrow();
+  });
+  it("previews submitted documents only for independent verified reviewers and logs access", async () => {
+    const { id } = await submittedCase();
+    const { files } = await rental.adminCase(admin, id);
+    for (const actor of [landlord, tenant, other, { ...admin, emailVerified: false }, { ...landlord, role: "admin" }, { ...tenant, role: "admin" }]) {
+      await expect(rental.documentPreview(actor, files[0].id)).rejects.toThrow();
+    }
+    expect(providers.readDocument).not.toHaveBeenCalled();
+    const preview = await rental.documentPreview(admin, files[0].id);
+    expect(preview.mimeType).toBe("application/pdf");
+    expect((await new Response(preview.body).arrayBuffer()).byteLength).toBe(100);
+    expect(providers.readDocument).toHaveBeenCalledWith(expect.stringMatching(/^documents\//), 100);
+    expect((await rental.adminCase(admin, id)).audit.some((event) => event.action === "document.preview_authorized")).toBe(true);
+    await rental.closeRequest(tenant, id, "withdrawn");
+    await expect(rental.documentPreview(admin, files[0].id)).rejects.toThrow();
+    await expect(rental.documentDownload(admin, files[0].id)).rejects.toThrow();
+  });
+  it("rejects pending and superseded evidence and exposes the replacement after resubmission", async () => {
+    const { id } = await submittedCase();
+    const original = (await rental.adminCase(admin, id)).files.find((file) => file.kind === "identity")!;
+    await rental.publishReview(admin, id, { outcome: "needs_information", internalNotes: "Identity image unclear", tenantMessage: "Please upload a clearer ID." });
+    const replacement = await rental.beginUpload(tenant, id, { kind: "identity", filename: "clear-id.png", mimeType: "image/png", size: 100 });
+    await expect(rental.documentPreview(admin, replacement.id)).rejects.toThrow();
+    await rental.completeUpload(tenant, replacement.id);
+    await expect(rental.documentPreview(admin, original.id)).rejects.toThrow();
+    await expect(rental.documentDownload(admin, original.id)).rejects.toThrow();
+    await rental.submitForReview(tenant, id);
+    expect((await rental.adminCase(admin, id)).files).toHaveLength(3);
+    expect((await rental.documentPreview(admin, replacement.id)).mimeType).toBe("image/png");
+    await rental.publishReview(admin, id, { outcome: "meets_requirement", internalNotes: "Evidence now complete" });
+    expect((await rental.documentPreview(admin, replacement.id)).mimeType).toBe("image/png");
   });
   it("blocks completion of an outstanding upload after withdrawal", async () => {
     const { id, token } = await invitation(); await rental.acceptInvitation(tenant, token, true);
