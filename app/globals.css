@@ -108,6 +108,73 @@ h3 { font-size: 17px; line-height: 1.25; }
 .content-page { max-width: 960px; margin: 0 auto; padding: 78px 34px 100px; }
 .content-page h1 { max-width: 800px; margin-bottom: 16px; color: var(--navy); font-size: clamp(36px, 5vw, 58px); }
 .lead { max-width: 700px; color: var(--text); font-size: 18px; }
+
+/* Privacy page */
+.privacy-page {
+  max-width: 860px;
+  padding-top: 40px;
+  padding-bottom: 72px;
+}
+.privacy-page .page-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin-bottom: 36px;
+  font-size: 13px;
+}
+.privacy-page .page-navigation a {
+  padding: 6px 0;
+  color: var(--navy);
+  text-decoration: none;
+}
+.privacy-page .page-navigation a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.privacy-page .privacy-intro { margin-bottom: 32px; }
+.privacy-page .privacy-intro h1 {
+  margin: 28px 0 16px;
+  font-size: clamp(30px, 4.5vw, 44px);
+  line-height: 1.15;
+}
+.privacy-page .privacy-intro .lead {
+  margin-bottom: 0;
+  font-size: 18px;
+  line-height: 1.75;
+}
+.privacy-page .privacy-section {
+  padding: 28px 0;
+  border-top: 1px solid var(--line);
+}
+.privacy-page .privacy-section h2 {
+  margin: 0 0 12px;
+  color: var(--navy);
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.privacy-page .privacy-section p {
+  max-width: 70ch;
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.8;
+}
+.privacy-page .privacy-section p + p { margin-top: 16px; }
+.privacy-page .privacy-sharing {
+  margin: 8px 0 28px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--blue-soft);
+}
+@media (max-width: 480px) {
+  .privacy-page { padding-top: 24px; }
+  .privacy-page .page-navigation { gap: 8px 20px; margin-bottom: 28px; }
+  .privacy-page .privacy-intro .lead { font-size: 16px; }
+  .privacy-page .privacy-sharing { padding: 22px; }
+}
+
 .process-list { margin-top: 48px; }
 .process-list article { display: grid; grid-template-columns: 48px 1fr; gap: 18px; padding: 24px 0; border-top: 1px solid var(--line); }
 .process-list article:last-child { border-bottom: 1px solid var(--line); }
