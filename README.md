@@ -8,6 +8,12 @@ Tenants can also register without an invitation and choose **Start free verifica
 
 After a completed review, a tenant may explicitly opt in to a seven-day sharing link for a landlord outside the platform. Recipients do not need an account. The link shows only the tenant name, property/address, proposed rent, final outcome, and publication date. Private documents, exact income, bank details, contacts, and internal notes are excluded. Tokens are random and stored only as hashes. Creating another link invalidates the old link; tenants can also revoke sharing. Shared pages are dynamic, excluded from indexing, and use a no-referrer policy.
 
+The tenant workspace has All, Active, Completed and Closed submission views. **Shared results** (`/tenant/shared`) lists the signed-in tenant's active and expired sharing links, with access to the existing per-application controls. Revoked links are excluded. This list never exposes link tokens or hashes; create a replacement link from the application if the original URL is no longer available. Help is accessible from workspace navigation.
+
+**Account** (`/account`) provides private contact settings (phone, additional phone and address), an optional JPG/PNG profile photo up to 2 MB, and access to the existing password-reset flow. Contact edits do not change saved tenant applications. Account name and email are read-only. Photos are stored in private R2 under `profiles/`, are served only to the owning verified account through `/api/account/photo` with no-store caching, and are excluded from shared results. Photo replacement/removal attempts to delete the previous object; failed cleanup may leave an inaccessible object for operational cleanup. Camera capture, business-profile changes and detailed employee records are not included.
+
+Apply the account-profile migration to an isolated development/test database before testing `/account`, then apply it to the intended deployment database as part of release preparation. This change does not run migrations against a live database automatically.
+
 Apply the new migration (`npm run db:migrate`) to the intended development/test database before using independent verification or sharing. No live database migration or deployment is performed by the build or tests.
 
 ## Stack
@@ -57,7 +63,7 @@ No secrets belong in `NEXT_PUBLIC_*`, Git, screenshots, or the browser bundle. `
 
 Create/select a project database and use an isolated development branch first. Set pooled and unpooled URLs. `npm run db:migrate` uses the direct URL and refuses a hostname containing `-pooler`.
 
-`db/schema.ts` contains 11 tables: the five Better Auth/rate-limit tables plus properties, verification requests, tenant submissions, documents, reviews and audit events. Application writes use transactions; row locks serialize case transitions and upload finalization.
+`db/schema.ts` contains 12 tables: the five Better Auth/rate-limit tables plus account profiles, properties, verification requests, tenant submissions, documents, reviews and audit events. Application writes use transactions; row locks serialize case transitions, upload finalization and profile-photo replacement.
 
 After schema changes, run `npm run db:generate`, review the SQL under `drizzle/`, and apply it to the intended branch with `npm run db:migrate`. Test migrations on a development branch before production. Do not point test fixtures at a live database.
 

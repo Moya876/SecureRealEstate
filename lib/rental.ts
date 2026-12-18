@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, ne, or, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, or, isNull, isNotNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { properties, requests, submissions, documents, reviews, auditEvents, user } from "@/db/schema";
 import { AccessError, Actor, canEditSubmission, canReview, isTenant, publicRequest, requireAdminRole } from "./policy";
@@ -80,6 +80,18 @@ export async function acceptInvitation(actor: Actor, token: string, consent: boo
   });
 }
 export async function listTenantRequests(actor: Actor) { verified(actor); return (await getDb().select().from(requests).where(eq(requests.tenantId, actor.id)).orderBy(desc(requests.createdAt))).map(publicRequest); }
+export async function listTenantSharedResults(actor: Actor) {
+  verified(actor);
+  // Show only this tenant's shared results, never the bearer token or its hash.
+  return getDb().select({
+    id: requests.id, propertyName: requests.propertyName, propertyAddress: requests.propertyAddress,
+    monthlyRent: requests.monthlyRent, result: requests.result, resultPublishedAt: requests.resultPublishedAt,
+    expiresAt: requests.resultShareExpiresAt,
+  }).from(requests).where(and(
+    eq(requests.tenantId, actor.id), eq(requests.status, "complete"), isNotNull(requests.result),
+    isNotNull(requests.resultShareTokenHash), isNotNull(requests.resultShareExpiresAt),
+  )).orderBy(desc(requests.resultShareExpiresAt));
+}
 export async function startTenantVerification(actor: Actor, input: unknown) {
   verified(actor);
   const { consent, ...value } = tenantStartInput.parse(input);

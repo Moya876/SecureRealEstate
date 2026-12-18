@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CopyObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 
 const sdk = vi.hoisted(() => ({ send: vi.fn(), sign: vi.fn() }));
 vi.mock("@aws-sdk/client-s3", async (importOriginal) => {
@@ -7,7 +7,7 @@ vi.mock("@aws-sdk/client-s3", async (importOriginal) => {
   return { ...original, S3Client: class { send = sdk.send; } };
 });
 vi.mock("@aws-sdk/s3-request-presigner", () => ({ getSignedUrl: sdk.sign }));
-import { finalizeUpload, readDocument, signDownload, signUpload } from "@/lib/storage";
+import { deleteProfilePhotoObject, finalizeUpload, readDocument, signDownload, signUpload, writeProfilePhoto } from "@/lib/storage";
 
 const doc = { stagingKey: "staging/case/file", objectKey: "documents/case/file", mimeType: "application/pdf", size: 100 };
 beforeEach(() => {
@@ -17,6 +17,18 @@ beforeEach(() => {
 });
 
 describe("private R2 storage boundary", () => {
+  it("writes account photos privately and deletes only the specified object", async () => {
+    sdk.send.mockResolvedValue({});
+    const body = new Uint8Array([137, 80, 78, 71]);
+    await writeProfilePhoto("profiles/account/new-photo", "image/png", body);
+    const command = sdk.send.mock.calls[0][0];
+    expect(command).toBeInstanceOf(PutObjectCommand);
+    expect(command.input).toMatchObject({ Key: "profiles/account/new-photo", Body: body, ContentType: "image/png", ContentLength: body.byteLength, CacheControl: "private, no-store" });
+    expect(command.input).not.toHaveProperty("ACL");
+    await deleteProfilePhotoObject("profiles/account/old-photo");
+    expect(sdk.send.mock.calls[1][0]).toBeInstanceOf(DeleteObjectCommand);
+    expect(sdk.send.mock.calls[1][0].input.Key).toBe("profiles/account/old-photo");
+  });
   it("limits upload signatures to the specific key, type, size, and five-minute expiry", async () => {
     await signUpload(doc.stagingKey, doc.mimeType, doc.size);
     const [, command, options] = sdk.sign.mock.calls[0];

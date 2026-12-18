@@ -7,4 +7,14 @@ export const documentKinds = ["identity", "employment", "bank_statement"] as con
 export const maxFileSize = 10 * 1024 * 1024;
 export const uploadInput = z.object({ kind: z.enum(documentKinds), filename: z.string().trim().min(1).max(200).refine((s) => !/[\x00-\x1f/\\]/.test(s), "Invalid file name"), mimeType: z.enum(["application/pdf", "image/jpeg", "image/png"]), size: z.number().int().min(1).max(maxFileSize) });
 export const reviewInput = z.object({ outcome: z.enum(["meets_requirement", "does_not_meet", "unable_to_verify", "needs_information"]), internalNotes: z.string().trim().min(5).max(5000), tenantMessage: z.string().trim().max(1000).default("") }).refine((v) => v.outcome !== "needs_information" || v.tenantMessage.length >= 5, { message: "Explain what information the tenant needs to provide." });
-export function safeReturnPath(value: unknown) { return typeof value === "string" && /^\/(dashboard|tenant|invite)(\/|\?|$)/.test(value) && !/[\\\x00-\x1f]/.test(value) ? value : "/dashboard"; }
+const profilePhone = z.string().trim().max(40).refine((value) => value === "" || (/^[+()\d\s.\-]+$/.test(value) && value.replace(/\D/g, "").length >= 7), "Enter a valid phone number, or leave it blank.").default("");
+export const profileInput = z.object({
+  phone: profilePhone, additionalPhone: profilePhone,
+  address: z.string().trim().max(300).refine((value) => value === "" || value.length >= 5, "Enter an address of at least five characters, or leave it blank.").default(""),
+});
+export const maxProfilePhotoSize = 2 * 1024 * 1024;
+export const profilePhotoInput = z.object({
+  mimeType: z.enum(["image/jpeg", "image/png"], { error: "Choose a JPG or PNG photo." }),
+  size: z.number().int().min(1, "Choose a photo first.").max(maxProfilePhotoSize, "Choose a photo no larger than 2 MB."),
+});
+export function safeReturnPath(value: unknown) { return typeof value === "string" && /^\/(dashboard|tenant|invite|account)(\/|\?|$)/.test(value) && !/[\\\x00-\x1f]/.test(value) ? value : "/dashboard"; }

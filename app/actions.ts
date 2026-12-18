@@ -5,10 +5,24 @@ import { ZodError } from "zod";
 import { requireUser } from "@/lib/session";
 import { AccessError } from "@/lib/policy";
 import * as rental from "@/lib/rental";
+import { removeAccountPhoto, saveAccountPhoto, saveAccountProfile } from "@/lib/profile";
 export type ActionState = { error?: string; message?: string; redirectTo?: string; shareUrl?: string };
 async function run(work: () => Promise<ActionState>): Promise<ActionState> {
-  try { const result = await work(); revalidatePath("/dashboard", "layout"); revalidatePath("/tenant", "layout"); return result; }
+  try { const result = await work(); revalidatePath("/dashboard", "layout"); revalidatePath("/tenant", "layout"); revalidatePath("/account", "layout"); return result; }
   catch (error) { unstable_rethrow(error); if (error instanceof ZodError) return { error: error.issues[0]?.message || "Check the form fields." }; if (error instanceof AccessError) return { error: error.message }; return { error: "We could not save this change. Check your connection and try again." }; }
+}
+export async function profileAction(_: ActionState, data: FormData) {
+  return run(async () => { await saveAccountProfile(await requireUser("/account"), Object.fromEntries(data)); return { message: "Your contact details have been saved." }; });
+}
+export async function profilePhotoAction(_: ActionState, data: FormData) {
+  return run(async () => {
+    const actor = await requireUser("/account");
+    if (data.get("intent") === "remove") { await removeAccountPhoto(actor); return { message: "Your profile photo has been removed." }; }
+    const photo = data.get("photo");
+    if (!(photo instanceof File)) throw new AccessError("Choose a JPG or PNG photo first.");
+    await saveAccountPhoto(actor, photo);
+    return { message: "Your profile photo has been saved." };
+  });
 }
 export async function propertyAction(_: ActionState, data: FormData) { return run(async () => { await rental.saveProperty(await requireUser(), Object.fromEntries(data), String(data.get("id") || "") || undefined); return { redirectTo: "/dashboard/properties" }; }); }
 export async function startTenantAction(_: ActionState, data: FormData) { return run(async () => { const id = await rental.startTenantVerification(await requireUser("/tenant/new"), { ...Object.fromEntries(data), consent: data.get("consent") === "on" }); return { redirectTo: `/tenant/${id}` }; }); }

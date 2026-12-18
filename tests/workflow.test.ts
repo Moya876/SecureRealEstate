@@ -7,15 +7,16 @@ import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { Actor } from "@/lib/policy";
 
-const providers = vi.hoisted(() => ({ sendEmail: vi.fn(), signUpload: vi.fn(), finalizeUpload: vi.fn(), deleteStaging: vi.fn(), readDocument: vi.fn(), signDownload: vi.fn() }));
+const providers = vi.hoisted(() => ({ sendEmail: vi.fn(), signUpload: vi.fn(), finalizeUpload: vi.fn(), deleteStaging: vi.fn(), readDocument: vi.fn(), signDownload: vi.fn(), writeProfilePhoto: vi.fn(), deleteProfilePhotoObject: vi.fn() }));
 vi.mock("@/lib/email", () => ({ sendEmail: providers.sendEmail }));
-vi.mock("@/lib/storage", () => ({ signUpload: providers.signUpload, finalizeUpload: providers.finalizeUpload, deleteStaging: providers.deleteStaging, readDocument: providers.readDocument, signDownload: providers.signDownload }));
+vi.mock("@/lib/storage", () => ({ signUpload: providers.signUpload, finalizeUpload: providers.finalizeUpload, deleteStaging: providers.deleteStaging, readDocument: providers.readDocument, signDownload: providers.signDownload, writeProfilePhoto: providers.writeProfilePhoto, deleteProfilePhotoObject: providers.deleteProfilePhotoObject }));
 const postgres = new PGlite();
 const database = drizzle(postgres, { schema });
 vi.mock("@/db", () => ({ getDb: () => database }));
 import * as rental from "@/lib/rental";
+import * as profile from "@/lib/profile";
 import { getAuth } from "@/lib/auth";
-import { safeReturnPath, propertyInput, uploadInput } from "@/lib/validation";
+import { maxProfilePhotoSize, safeReturnPath, propertyInput, uploadInput } from "@/lib/validation";
 
 const landlord: Actor = { id: randomUUID(), email: "landlord@example.com", role: "member", emailVerified: true };
 const other: Actor = { id: randomUUID(), email: "other@example.com", role: "member", emailVerified: true };
@@ -28,6 +29,7 @@ beforeEach(async () => {
   await postgres.exec('TRUNCATE TABLE auth_rate_limit, auth_verification');
   await database.insert(schema.user).values([landlord, other, tenant, admin].map((a) => ({ ...a, name: a.email.split("@")[0] })));
   vi.clearAllMocks(); providers.sendEmail.mockResolvedValue("test-message-id"); providers.signUpload.mockResolvedValue("https://storage.example.com/signed-put"); providers.finalizeUpload.mockResolvedValue(undefined); providers.deleteStaging.mockResolvedValue(undefined); providers.readDocument.mockImplementation(async () => new Blob([new Uint8Array(100)]).stream()); providers.signDownload.mockResolvedValue("https://storage.example.com/signed-get");
+  providers.writeProfilePhoto.mockResolvedValue(undefined); providers.deleteProfilePhotoObject.mockResolvedValue(undefined);
 });
 afterAll(async () => { await postgres.close(); });
 async function invitation() {
@@ -45,6 +47,27 @@ async function submittedCase() {
   await rental.submitForReview(tenant, created.id); return created;
 }
 describe("persistent rental workflow and privacy", () => {
+  it("lists only the tenant's shared final results without exposing tokens or private records", async () => {
+    const { id } = await submittedCase();
+    await rental.publishReview(admin, id, { outcome: "meets_requirement", internalNotes: "Private affordability notes" });
+    expect(await rental.listTenantSharedResults(tenant)).toEqual([]);
+    const link = await rental.shareTenantResult(tenant, id, true);
+    const [stored] = await database.select().from(schema.requests).where(eq(schema.requests.id, id));
+    await database.insert(schema.requests).values({ ...stored, id: randomUUID(), tenantId: other.id, tenantEmail: other.email, resultShareTokenHash: rental.hashToken("another-tenants-token") });
+    const rows = await rental.listTenantSharedResults(tenant);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id, propertyName: "Garden Apartment", result: "meets_requirement" });
+    expect(Object.keys(rows[0]).sort()).toEqual(["id", "propertyName", "propertyAddress", "monthlyRent", "result", "resultPublishedAt", "expiresAt"].sort());
+    expect(JSON.stringify(rows)).not.toContain(link.split("/").pop()!);
+    expect(JSON.stringify(rows)).not.toContain(stored.resultShareTokenHash);
+    expect(await rental.listTenantSharedResults(landlord)).toEqual([]);
+    await expect(rental.listTenantSharedResults({ ...tenant, emailVerified: false })).rejects.toThrow();
+    await database.update(schema.requests).set({ resultShareExpiresAt: new Date(0) }).where(eq(schema.requests.id, id));
+    expect((await rental.listTenantSharedResults(tenant))[0].expiresAt).toEqual(new Date(0));
+    await rental.revokeTenantResult(tenant, id);
+    expect(await rental.listTenantSharedResults(tenant)).toEqual([]);
+    expect(await rental.listTenantSharedResults(other)).toHaveLength(1);
+  });
   it("starts an independent application only after verification and consent, without creating landlord property records", async () => {
     const input = { tenantName: "Test Tenant", propertyName: "Target apartment", propertyAddress: "Kingston, Jamaica", monthlyRent: 120000, consent: true, landlordId: landlord.id, tenantId: other.id };
     await expect(rental.startTenantVerification({ ...tenant, emailVerified: false }, input)).rejects.toThrow();
@@ -202,6 +225,81 @@ describe("persistent rental workflow and privacy", () => {
     expect(safeReturnPath("/invite/abc")).toBe("/invite/abc");
   });
 });
+const photoFile = () => new File([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/H0AAAAASUVORK5CYII=", "base64")], "photo.png", { type: "image/png" });
+describe("private account profiles", () => {
+  it("saves only the current account's contact fields without changing application snapshots or identity", async () => {
+    const { id } = await submittedCase();
+    expect(await profile.getAccountProfile(tenant)).toMatchObject({ phone: "", additionalPhone: "", address: "", photoVersion: null });
+    await profile.saveAccountProfile(tenant, { phone: "+1 (876) 555-0123", additionalPhone: "8765550456", address: "  A new private address  ", userId: other.id, role: "admin", name: "Changed name", email: "attacker@example.com", photoKey: "another/photo" });
+    expect(await profile.getAccountProfile(tenant)).toMatchObject({ email: tenant.email, phone: "+1 (876) 555-0123", additionalPhone: "8765550456", address: "A new private address", photoVersion: null });
+    expect(await profile.getAccountProfile(other)).toMatchObject({ phone: "", address: "" });
+    expect((await rental.tenantCase(tenant, id)).details.currentAddress).toBe(details.currentAddress);
+    const [owner] = await database.select().from(schema.user).where(eq(schema.user.id, tenant.id));
+    expect(owner).toMatchObject({ name: "tenant", email: tenant.email, role: "member", image: null });
+    await profile.saveAccountProfile(tenant, { phone: "", additionalPhone: "", address: "" });
+    expect(await profile.getAccountProfile(tenant)).toMatchObject({ phone: "", additionalPhone: "", address: "" });
+  });
+  it("supports each verified user role and rejects invalid or unverified profile changes", async () => {
+    const unverified = { ...tenant, emailVerified: false };
+    await expect(profile.getAccountProfile(unverified)).rejects.toThrow();
+    await expect(profile.saveAccountProfile(unverified, {})).rejects.toThrow();
+    await expect(profile.saveAccountPhoto(unverified, photoFile())).rejects.toThrow();
+    await expect(profile.removeAccountPhoto(unverified)).rejects.toThrow();
+    await expect(profile.accountPhoto(unverified)).rejects.toThrow();
+    for (const input of [{ phone: "abc" }, { additionalPhone: "123" }, { address: "abc" }, { address: "x".repeat(301) }]) await expect(profile.saveAccountProfile(tenant, input)).rejects.toThrow();
+    expect(await database.select().from(schema.userProfiles)).toHaveLength(0);
+    for (const actor of [tenant, landlord, admin]) {
+      await profile.saveAccountProfile(actor, { phone: "8765550123", address: `${actor.role} account address` });
+      expect((await profile.getAccountProfile(actor)).phone).toBe("8765550123");
+    }
+    await expect(profile.getAccountProfile({ ...tenant, id: randomUUID() })).rejects.toThrow();
+    expect(safeReturnPath("/account")).toBe("/account");
+    expect(safeReturnPath("/account/payments")).toBe("/account/payments");
+    expect(safeReturnPath("/account-other")).toBe("/dashboard");
+    expect(safeReturnPath("//evil.test/account")).toBe("/dashboard");
+  });
+  it("keeps photos private through contact edits, replacement, and removal", async () => {
+    const file = photoFile();
+    await profile.saveAccountPhoto(tenant, file);
+    const firstKey = providers.writeProfilePhoto.mock.calls[0][0];
+    expect(firstKey).toMatch(new RegExp(`^profiles/${tenant.id}/`));
+    const visible = await profile.getAccountProfile(tenant);
+    expect(visible.photoVersion).not.toBeNull();
+    expect(visible).not.toHaveProperty("photoKey");
+    expect(await profile.accountPhoto(other)).toBeNull();
+    await profile.accountPhoto(tenant);
+    expect(providers.readDocument).toHaveBeenCalledWith(firstKey, file.size);
+    await profile.saveAccountProfile(tenant, { address: "Saved contact address" });
+    expect((await profile.getAccountProfile(tenant)).photoVersion).not.toBeNull();
+    await profile.saveAccountPhoto(tenant, file);
+    const nextKey = providers.writeProfilePhoto.mock.calls[1][0];
+    expect(nextKey).not.toBe(firstKey);
+    expect(providers.deleteProfilePhotoObject).toHaveBeenCalledWith(firstKey);
+    providers.deleteProfilePhotoObject.mockRejectedValueOnce(new Error("cleanup unavailable"));
+    await profile.removeAccountPhoto(tenant);
+    expect(providers.deleteProfilePhotoObject).toHaveBeenCalledWith(nextKey);
+    expect(await profile.accountPhoto(tenant)).toBeNull();
+    expect(await profile.getAccountProfile(tenant)).toMatchObject({ address: "Saved contact address", photoVersion: null });
+  });
+  it("refuses unsupported, oversized and disguised files before writing storage", async () => {
+    for (const file of [new File(["<svg/>"] , "photo.svg", { type: "image/svg+xml" }), new File(["<html>"], "photo.png", { type: "image/png" }), new File([], "empty.png", { type: "image/png" }), new File([new Uint8Array(maxProfilePhotoSize + 1)], "large.png", { type: "image/png" })]) await expect(profile.saveAccountPhoto(tenant, file)).rejects.toThrow();
+    expect(providers.writeProfilePhoto).not.toHaveBeenCalled();
+    expect(await database.select().from(schema.userProfiles)).toHaveLength(0);
+  });
+  it("preserves the current photo on storage or database failure and cleans up an uncommitted upload", async () => {
+    await profile.saveAccountPhoto(tenant, photoFile());
+    const firstKey = providers.writeProfilePhoto.mock.calls[0][0];
+    providers.writeProfilePhoto.mockRejectedValueOnce(new Error("storage unavailable"));
+    await expect(profile.saveAccountPhoto(tenant, photoFile())).rejects.toThrow("storage unavailable");
+    const transaction = vi.spyOn(database, "transaction").mockRejectedValueOnce(new Error("database unavailable"));
+    try { await expect(profile.saveAccountPhoto(tenant, photoFile())).rejects.toThrow("database unavailable"); } finally { transaction.mockRestore(); }
+    const uncommittedKey = providers.writeProfilePhoto.mock.calls[2][0];
+    expect(providers.deleteProfilePhotoObject).toHaveBeenCalledWith(uncommittedKey);
+    await profile.accountPhoto(tenant);
+    expect(providers.readDocument).toHaveBeenLastCalledWith(firstKey, photoFile().size);
+  });
+});
+
 describe("Better Auth integration", () => {
   it("verifies email, hashes passwords, issues sessions, and refuses client-selected admin roles", async () => {
     const auth = getAuth();

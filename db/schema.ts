@@ -7,6 +7,13 @@ export const user = pgTable("auth_user", {
   id: id(), name: text("name").notNull(), email: text("email").notNull().unique(), emailVerified: boolean("email_verified").notNull().default(false), image: text("image"),
   role: text("role").notNull().default("member"), createdAt: createdAt(), updatedAt: updatedAt(),
 });
+export const userProfiles = pgTable("user_profiles", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  phone: text("phone").notNull().default(""), additionalPhone: text("additional_phone").notNull().default(""),
+  address: text("address").notNull().default(""),
+  photoKey: text("photo_key").unique(), photoMimeType: text("photo_mime_type"), photoSize: integer("photo_size"),
+  updatedAt: updatedAt(),
+});
 export const session = pgTable("auth_session", {
   id: id(), token: text("token").notNull().unique(), expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(), userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   ipAddress: text("ip_address"), userAgent: text("user_agent"), createdAt: createdAt(), updatedAt: updatedAt(),

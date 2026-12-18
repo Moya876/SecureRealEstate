@@ -4,8 +4,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 export function Navigation({ admin = false }: { admin?: boolean }) {
   const path = usePathname();
-  const links = [["Overview", "/dashboard"], ["Properties", "/dashboard/properties"], ["Requests", "/dashboard/requests"], ["My submissions", "/tenant"], ...(admin ? [["Review queue", "/dashboard/admin"]] : [])];
-  return <nav aria-label="Workspace navigation">{links.map(([label, href]) => <Link href={href} key={href} className={href === "/dashboard" ? path === href ? "nav-active" : "" : path.startsWith(href) ? "nav-active" : ""}>{label}</Link>)}</nav>;
+  const links = [["Overview", "/dashboard"], ["Properties", "/dashboard/properties"], ["Requests", "/dashboard/requests"], ["My submissions", "/tenant"], ["Shared results", "/tenant/shared"], ...(admin ? [["Review queue", "/dashboard/admin"]] : []), ["Account", "/account"], ["Help", "/help"]];
+  const activeHref = links.map(([, href]) => href).filter((href) => path === href || path.startsWith(`${href}/`)).sort((a, b) => b.length - a.length)[0];
+  return <nav aria-label="Workspace navigation">{links.map(([label, href]) => <Link href={href} key={href} className={href === activeHref ? "nav-active" : ""} aria-current={href === activeHref ? "page" : undefined}>{label}</Link>)}</nav>;
 }
 export function SignOut() { const router = useRouter(); return <button className="header-signout" type="button" onClick={async () => { await authClient.signOut(); router.replace("/sign-in"); router.refresh(); }}>Sign out</button>; }
 

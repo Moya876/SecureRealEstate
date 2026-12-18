@@ -15,6 +15,13 @@
       "when": 1793660631452,
       "tag": "0001_late_iron_monger",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797485344739,
+      "tag": "0002_account_profiles",
+      "breakpoints": true
     }
   ]
 }

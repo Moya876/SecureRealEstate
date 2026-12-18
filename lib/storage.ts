@@ -25,6 +25,14 @@ export async function deleteStaging(key: string) {
   const { client, bucket } = storage();
   await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
 }
+export async function writeProfilePhoto(key: string, mimeType: string, body: Uint8Array) {
+  const { client, bucket } = storage();
+  await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: mimeType, ContentLength: body.byteLength, CacheControl: "private, no-store" }));
+}
+export async function deleteProfilePhotoObject(key: string) {
+  const { client, bucket } = storage();
+  await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+}
 export async function signDownload(key: string, filename?: string) {
   const encoded = filename && encodeURIComponent(filename).replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
   const disposition = encoded ? `attachment; filename="document"; filename*=UTF-8''${encoded}` : "attachment";
