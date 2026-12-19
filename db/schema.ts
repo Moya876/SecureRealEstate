@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { bigint, boolean, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 const id = () => text("id").primaryKey().$defaultFn(randomUUID);
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date());
@@ -53,3 +53,8 @@ export const reviews = pgTable("reviews", {
 export const auditEvents = pgTable("audit_events", {
   id: id(), actorId: text("actor_id").notNull().references(() => user.id), requestId: text("request_id").references(() => requests.id), action: text("action").notNull(), metadata: jsonb("metadata").$type<Record<string, string>>().notNull().default({}), createdAt: createdAt(),
 }, (t) => [index("audit_request_idx").on(t.requestId)]);
+export const notificationReads = pgTable("notification_reads", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  eventId: text("event_id").notNull().references(() => auditEvents.id, { onDelete: "cascade" }),
+  readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.eventId] }), index("notification_reads_event_idx").on(t.eventId)]);

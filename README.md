@@ -14,6 +14,10 @@ The tenant workspace has All, Active, Completed and Closed submission views. **S
 
 Apply the account-profile migration to an isolated development/test database before testing `/account`, then apply it to the intended deployment database as part of release preparation. This change does not run migrations against a live database automatically.
 
+**Notifications** (`/notifications`) lists relevant application events with All/Unread filters, pagination, per-user read/unread controls and an unread badge in workspace navigation. Existing events are included, so no backfill or duplicate notification delivery is needed. Active invitations are visible to the verified recipient by email match and must still be accepted using the latest emailed link. Tenants and landlords see their own submission/review/result and cancellation/withdrawal updates; reviewers see submissions only while they can access the case. Source documents, contact details, audit metadata and private reviewer notes are excluded. Updates appear on page load or Refresh; this is an in-app view and does not add or change email/SMS delivery.
+
+Apply `0003_notification_reads` to the intended development/test database before using the updated workspaces. Only read-state markers are added; existing application events and verification records are preserved. Production migration/deployment remains a separate release step.
+
 Apply the new migration (`npm run db:migrate`) to the intended development/test database before using independent verification or sharing. No live database migration or deployment is performed by the build or tests.
 
 ## Stack
@@ -63,7 +67,7 @@ No secrets belong in `NEXT_PUBLIC_*`, Git, screenshots, or the browser bundle. `
 
 Create/select a project database and use an isolated development branch first. Set pooled and unpooled URLs. `npm run db:migrate` uses the direct URL and refuses a hostname containing `-pooler`.
 
-`db/schema.ts` contains 12 tables: the five Better Auth/rate-limit tables plus account profiles, properties, verification requests, tenant submissions, documents, reviews and audit events. Application writes use transactions; row locks serialize case transitions, upload finalization and profile-photo replacement.
+`db/schema.ts` contains 13 tables: the five Better Auth/rate-limit tables plus account profiles, properties, verification requests, tenant submissions, documents, reviews, audit events and notification read markers. Application writes use transactions; row locks serialize case transitions, upload finalization and profile-photo replacement.
 
 After schema changes, run `npm run db:generate`, review the SQL under `drizzle/`, and apply it to the intended branch with `npm run db:migrate`. Test migrations on a development branch before production. Do not point test fixtures at a live database.
 

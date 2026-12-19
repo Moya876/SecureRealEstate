@@ -15,6 +15,7 @@ const database = drizzle(postgres, { schema });
 vi.mock("@/db", () => ({ getDb: () => database }));
 import * as rental from "@/lib/rental";
 import * as profile from "@/lib/profile";
+import * as notifications from "@/lib/notifications";
 import { getAuth } from "@/lib/auth";
 import { maxProfilePhotoSize, safeReturnPath, propertyInput, uploadInput } from "@/lib/validation";
 
@@ -47,6 +48,82 @@ async function submittedCase() {
   await rental.submitForReview(tenant, created.id); return created;
 }
 describe("persistent rental workflow and privacy", () => {
+  it("shows invitation notices only to the verified recipient while the invitation is active", async () => {
+    const { id, token } = await invitation();
+    const result = await notifications.listNotifications(tenant);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].href).toBeNull();
+    expect(JSON.stringify(result)).not.toContain(token);
+    expect((await notifications.listNotifications(other)).items).toEqual([]);
+    await expect(notifications.listNotifications({ ...tenant, emailVerified: false })).rejects.toThrow();
+    await database.update(schema.requests).set({ expiresAt: new Date(0) }).where(eq(schema.requests.id, id));
+    expect((await notifications.listNotifications(tenant)).items).toEqual([]);
+  });
+  it("projects role-specific updates without private review or document information", async () => {
+    const { id } = await submittedCase();
+    expect((await notifications.listNotifications(tenant)).total).toBe(1);
+    expect((await notifications.listNotifications(landlord)).total).toBe(2);
+    expect((await notifications.listNotifications(admin)).items[0].href).toBe(`/dashboard/admin/${id}`);
+    expect((await notifications.listNotifications(other)).total).toBe(0);
+    await rental.publishReview(admin, id, { outcome: "needs_information", internalNotes: "Private reviewer assessment", tenantMessage: "Confidential reference correction" });
+    const tenantItems = (await notifications.listNotifications(tenant)).items;
+    expect(tenantItems.some((item) => item.title === "More information needed")).toBe(true);
+    const landlordItems = (await notifications.listNotifications(landlord)).items;
+    expect(landlordItems.some((item) => item.title === "Review awaiting information")).toBe(true);
+    expect(JSON.stringify([...tenantItems, ...landlordItems])).not.toMatch(/Private reviewer|Confidential reference|hr@example.com|objectKey|metadata/);
+    expect(Object.keys(tenantItems[0]).sort()).toEqual(["id", "title", "description", "href", "createdAt", "readAt"].sort());
+    await rental.submitForReview(tenant, id);
+    await rental.publishReview(admin, id, { outcome: "meets_requirement", internalNotes: "Private final assessment" });
+    expect((await notifications.listNotifications(tenant)).items.some((item) => item.title === "Verification complete")).toBe(true);
+    expect((await notifications.listNotifications({ ...tenant, role: "admin" })).items.every((item) => item.href === `/tenant/${id}`)).toBe(true);
+  });
+  it("persists read state per user and rejects inaccessible or private audit events", async () => {
+    const { id } = await submittedCase();
+    const [item] = (await notifications.listNotifications(tenant)).items;
+    await notifications.setNotificationRead(tenant, item.id, true);
+    await notifications.setNotificationRead(tenant, item.id, true);
+    expect(await notifications.getNotificationCounts(tenant)).toEqual({ total: 1, unread: 0 });
+    expect((await notifications.getNotificationCounts(admin)).unread).toBe(1);
+    await expect(notifications.setNotificationRead(other, item.id, true)).rejects.toThrow();
+    await notifications.setNotificationRead(tenant, item.id, false);
+    expect((await notifications.getNotificationCounts(tenant)).unread).toBe(1);
+    await notifications.markAllNotificationsRead(landlord);
+    await notifications.markAllNotificationsRead(landlord);
+    expect(await notifications.getNotificationCounts(landlord)).toEqual({ total: 2, unread: 0 });
+    const [privateEvent] = await database.insert(schema.auditEvents).values({ requestId: id, action: "document.viewed", actorId: admin.id }).returning();
+    await expect(notifications.setNotificationRead(tenant, privateEvent.id, true)).rejects.toThrow();
+    await expect(notifications.markAllNotificationsRead({ ...tenant, emailVerified: false })).rejects.toThrow();
+    await expect(notifications.setNotificationRead(tenant, "invalid", true)).rejects.toThrow();
+    await rental.publishReview(admin, id, { outcome: "needs_information", internalNotes: "Private", tenantMessage: "Please update details" });
+    expect((await notifications.getNotificationCounts(landlord)).unread).toBe(1);
+  });
+  it("removes reviewer access when an application is withdrawn", async () => {
+    const { id } = await submittedCase();
+    const [item] = (await notifications.listNotifications(admin)).items;
+    await rental.closeRequest(tenant, id, "withdrawn");
+    expect((await notifications.listNotifications(admin)).total).toBe(0);
+    await expect(notifications.setNotificationRead(admin, item.id, true)).rejects.toThrow();
+    expect((await notifications.listNotifications(landlord)).items.some((item) => item.title === "Application withdrawn")).toBe(true);
+  });
+  it("paginates notifications and marks all pages read without changing other users", async () => {
+    const id = await rental.startTenantVerification(tenant, { tenantName: "Test Tenant", propertyName: "Target apartment", propertyAddress: "Kingston, Jamaica", monthlyRent: 120000, consent: true });
+    await database.insert(schema.auditEvents).values(Array.from({ length: 30 }, (_, index) => ({ requestId: id, actorId: tenant.id, action: "submission.received", createdAt: new Date(Date.now() + index * 1000) })));
+    const first = await notifications.listNotifications(tenant);
+    const second = await notifications.listNotifications(tenant, { page: 2 });
+    expect(first.items).toHaveLength(25);
+    expect(second.items).toHaveLength(5);
+    expect(new Set([...first.items, ...second.items].map((item) => item.id)).size).toBe(30);
+    expect((await notifications.listNotifications(tenant, { page: 999 })).page).toBe(2);
+    expect((await notifications.listNotifications(tenant, { page: NaN })).page).toBe(1);
+    await notifications.markAllNotificationsRead(tenant);
+    expect(await notifications.getNotificationCounts(tenant)).toEqual({ total: 30, unread: 0 });
+    expect((await notifications.listNotifications(tenant, { unreadOnly: true })).items).toEqual([]);
+    await notifications.setNotificationRead(tenant, first.items[0].id, false);
+    expect((await notifications.listNotifications(tenant, { unreadOnly: true })).items).toHaveLength(1);
+    expect(await notifications.getNotificationCounts(other)).toEqual({ total: 0, unread: 0 });
+    expect(safeReturnPath("/notifications?view=unread")).toBe("/notifications?view=unread");
+    expect(safeReturnPath("/notifications-evil")).not.toBe("/notifications-evil");
+  });
   it("lists only the tenant's shared final results without exposing tokens or private records", async () => {
     const { id } = await submittedCase();
     await rental.publishReview(admin, id, { outcome: "meets_requirement", internalNotes: "Private affordability notes" });

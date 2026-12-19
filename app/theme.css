@@ -122,6 +122,18 @@ html[data-custom-theme] {
 .account-photo-preview p { flex: 1; margin: 0; color: var(--muted); }
 .account-photo, .account-photo-placeholder { flex: 0 0 96px; width: 96px; height: 96px; border: 1px solid var(--line); border-radius: 50%; object-fit: cover; }
 .account-photo-placeholder { display: grid; place-items: center; background: var(--blue-soft); color: var(--navy); font-size: 28px; font-weight: 700; }
+.notification-badge { display: inline-block; min-width: 20px; margin-left: 6px; padding: 1px 5px; border-radius: 10px; background: white; color: var(--navy); font-size: 11px; font-weight: 700; text-align: center; }
+.notification-toolbar, .notification-controls, .notification-meta, .notification-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.notification-toolbar { justify-content: space-between; margin-bottom: 24px; }
+.notification-toolbar .review-filters { margin-bottom: 0; }
+.notification-unread { border-left: 4px solid var(--blue); }
+.notification-meta { justify-content: space-between; }
+.notification-meta time { color: var(--muted); font-size: 12px; }
+.notification-card h2 { margin-top: 16px; }
+.notification-read-action { margin: 0; }
+.notification-read-action .button, .notification-controls .button { margin: 0; min-height: 36px; }
+.notification-controls { margin-top: 20px; align-items: flex-start; }
+.notification-pagination { justify-content: center; margin-top: 28px; font-size: 13px; }
 @media (max-width: 480px) { .account-photo-preview { align-items: flex-start; flex-direction: column; } }
 
 @media (max-width: 600px) {

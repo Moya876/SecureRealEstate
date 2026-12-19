@@ -6,10 +6,21 @@ import { requireUser } from "@/lib/session";
 import { AccessError } from "@/lib/policy";
 import * as rental from "@/lib/rental";
 import { removeAccountPhoto, saveAccountPhoto, saveAccountProfile } from "@/lib/profile";
+import { markAllNotificationsRead, setNotificationRead } from "@/lib/notifications";
 export type ActionState = { error?: string; message?: string; redirectTo?: string; shareUrl?: string };
 async function run(work: () => Promise<ActionState>): Promise<ActionState> {
-  try { const result = await work(); revalidatePath("/dashboard", "layout"); revalidatePath("/tenant", "layout"); revalidatePath("/account", "layout"); return result; }
+  try { const result = await work(); revalidatePath("/dashboard", "layout"); revalidatePath("/tenant", "layout"); revalidatePath("/account", "layout"); revalidatePath("/notifications", "layout"); return result; }
   catch (error) { unstable_rethrow(error); if (error instanceof ZodError) return { error: error.issues[0]?.message || "Check the form fields." }; if (error instanceof AccessError) return { error: error.message }; return { error: "We could not save this change. Check your connection and try again." }; }
+}
+export async function notificationAction(_: ActionState, data: FormData) {
+  return run(async () => {
+    const actor = await requireUser("/notifications");
+    const intent = data.get("intent");
+    if (intent === "all") { await markAllNotificationsRead(actor); return { message: "All current notifications marked as read." }; }
+    if (intent !== "read" && intent !== "unread") throw new AccessError("Choose a valid notification action.");
+    await setNotificationRead(actor, String(data.get("id")), intent === "read");
+    return { message: intent === "read" ? "Marked as read." : "Marked unread." };
+  });
 }
 export async function profileAction(_: ActionState, data: FormData) {
   return run(async () => { await saveAccountProfile(await requireUser("/account"), Object.fromEntries(data)); return { message: "Your contact details have been saved." }; });

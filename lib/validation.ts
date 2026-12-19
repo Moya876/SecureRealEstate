@@ -17,4 +17,4 @@ export const profilePhotoInput = z.object({
   mimeType: z.enum(["image/jpeg", "image/png"], { error: "Choose a JPG or PNG photo." }),
   size: z.number().int().min(1, "Choose a photo first.").max(maxProfilePhotoSize, "Choose a photo no larger than 2 MB."),
 });
-export function safeReturnPath(value: unknown) { return typeof value === "string" && /^\/(dashboard|tenant|invite|account)(\/|\?|$)/.test(value) && !/[\\\x00-\x1f]/.test(value) ? value : "/dashboard"; }
+export function safeReturnPath(value: unknown) { return typeof value === "string" && /^\/(dashboard|tenant|invite|account|notifications)(\/|\?|$)/.test(value) && !/[\\\x00-\x1f]/.test(value) ? value : "/dashboard"; }

@@ -22,6 +22,13 @@
       "when": 1797485344739,
       "tag": "0002_account_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797723369329,
+      "tag": "0003_notification_reads",
+      "breakpoints": true
     }
   ]
 }
