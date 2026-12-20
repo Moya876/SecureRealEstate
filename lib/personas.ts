@@ -15,5 +15,5 @@ export function navigationFor(persona: Persona): [string, string][] {
     : persona === "landlord"
       ? [["Overview", "/dashboard"], ["Properties", "/dashboard/properties"], ["Requests", "/dashboard/requests"], ["Send tenant invite", "/dashboard/requests/new"]]
       : [["Review queue", "/dashboard/admin"]];
-  return [...links, ["Notifications", "/notifications"], ["Account", "/account"], ["Help", "/help"]];
+  return [...links, ["Notifications", "/notifications"], ["Account", "/account"], ["Help & Support", "/help"]];
 }

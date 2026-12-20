@@ -2,6 +2,8 @@
 
 Secure Home Rental application.
 
+**Help & Support** (`/help`) is available to all account personas and public visitors. It includes an email contact button, issue-reporting guidance and the existing persona-specific guides. `SUPPORT_EMAIL` optionally overrides the default public address, `info@securerealestate.com`. Contact links open the visitor's email app with a support subject; no email is automatically sent and no support tickets or attachments are stored. Visitors are instructed not to email private documents, passwords or verification links.
+
 Each email has one fixed account persona. New accounts choose Tenant or Landlord at signup; Admin/Reviewer access is assigned privately through the existing admin process. Existing members without a persona must select one once before using any workspace. Existing records are retained, including records from mixed-persona test accounts, but only the selected workspace is accessible. Use separate email addresses (or distinct email aliases) for different test personas. Account type cannot be changed through the profile API.
 
 Tenant navigation contains submissions, start verification and shared results. Landlord navigation contains overview, properties, requests and invitations. Admin navigation contains the review queue. Notifications, Account, Help and Home are shared, with persona-specific notifications and help content. Page guards and service authorization enforce the same separation for direct URLs and API requests. Admins remain unable to review cases where they were a tenant or landlord. Apply `0005_account_personas` to an isolated test database before releasing this update; production release/migration is separate.
