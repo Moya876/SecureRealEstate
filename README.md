@@ -2,6 +2,8 @@
 
 Secure Home Rental application.
 
+Tenant applications support up to three optional previous-landlord references, with a name and phone or email, plus optional rental address and tenancy dates. Tenants can add, edit or remove them while an application is editable, or submit without references. Reference details are visible only to the tenant and authorized reviewers; they are excluded from landlord results, public sharing and notification text. No reference emails or automatic checks are sent. Apply `0004_landlord_references` before releasing this update; it preserves existing names and phone numbers in the new collection and retains the original columns for compatibility.
+
 Next.js application for private rental verification in Jamaica. Landlords manage multiple rental units and send property-specific invitations. Tenants consent, save their details, and upload evidence. Authorized reviewers publish a limited result that landlords can view.
 
 Tenants can also register without an invitation and choose **Start free verification** in their tenant workspace. Independent verification is free during testing, with no payment integration. The tenant supplies a property description, address, and proposed monthly rent, gives consent, and follows the same evidence and review workflow. These requests have no landlord or portfolio property owner; reviewers and shared results explicitly identify the property details as tenant-supplied. Independent final-result notifications go to the tenant.

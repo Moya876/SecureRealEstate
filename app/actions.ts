@@ -7,6 +7,7 @@ import { AccessError } from "@/lib/policy";
 import * as rental from "@/lib/rental";
 import { removeAccountPhoto, saveAccountPhoto, saveAccountProfile } from "@/lib/profile";
 import { markAllNotificationsRead, setNotificationRead } from "@/lib/notifications";
+import { submissionFormInput } from "@/lib/validation";
 export type ActionState = { error?: string; message?: string; redirectTo?: string; shareUrl?: string };
 async function run(work: () => Promise<ActionState>): Promise<ActionState> {
   try { const result = await work(); revalidatePath("/dashboard", "layout"); revalidatePath("/tenant", "layout"); revalidatePath("/account", "layout"); revalidatePath("/notifications", "layout"); return result; }
@@ -45,7 +46,7 @@ export async function shareResultAction(_: ActionState, data: FormData) { return
 export async function inviteAction(_: ActionState, data: FormData) { return run(async () => { const result = await rental.inviteTenant(await requireUser(), Object.fromEntries(data)); return { redirectTo: `/dashboard/requests/${result.id}?notice=${result.emailSent ? "invited" : "email-failed"}` }; }); }
 export async function resendAction(_: ActionState, data: FormData) { return run(async () => { const result = await rental.resendInvite(await requireUser(), String(data.get("id"))); return { message: result.emailSent ? "A new invitation was accepted by the email provider." : "The request is saved, but the email could not be sent. Please retry." }; }); }
 export async function consentAction(_: ActionState, data: FormData) { return run(async () => { const id = await rental.acceptInvitation(await requireUser(), String(data.get("token")), data.get("consent") === "on"); return { redirectTo: `/tenant/${id}` }; }); }
-export async function submissionAction(_: ActionState, data: FormData) { return run(async () => { await rental.saveSubmission(await requireUser(), String(data.get("id")), Object.fromEntries(data)); return { message: "Your details have been saved." }; }); }
+export async function submissionAction(_: ActionState, data: FormData) { return run(async () => { await rental.saveSubmission(await requireUser(), String(data.get("id")), submissionFormInput(data)); return { message: "Your details have been saved." }; }); }
 export async function submitAction(_: ActionState, data: FormData) { return run(async () => { await rental.submitForReview(await requireUser(), String(data.get("id"))); return { message: "Your submission is now with the review team." }; }); }
 export async function cancelAction(_: ActionState, data: FormData) { return run(async () => { await rental.closeRequest(await requireUser(), String(data.get("id")), "cancelled"); return { message: "Request cancelled." }; }); }
 export async function withdrawAction(_: ActionState, data: FormData) { return run(async () => { await rental.closeRequest(await requireUser(), String(data.get("id")), "withdrawn"); return { message: "Request withdrawn. Review and uploads are closed." }; }); }

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { LandlordReference } from "@/lib/validation";
 import { bigint, boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 const id = () => text("id").primaryKey().$defaultFn(randomUUID);
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -41,6 +42,7 @@ export const requests = pgTable("verification_requests", {
   deliveryStatus: text("delivery_status").notNull().default("pending"), emailMessageId: text("email_message_id"), result: verificationResult("result"), resultPublishedAt: timestamp("result_published_at", { withTimezone: true }), submittedAt: timestamp("submitted_at", { withTimezone: true }), createdAt: createdAt(), updatedAt: updatedAt(),
 }, (t) => [index("requests_landlord_idx").on(t.landlordId), index("requests_tenant_idx").on(t.tenantId), index("requests_property_idx").on(t.propertyId), index("requests_status_idx").on(t.status)]);
 export const submissions = pgTable("tenant_submissions", {
+  landlordReferences: jsonb("landlord_references").$type<LandlordReference[]>().notNull().default([]),
   requestId: text("request_id").primaryKey().references(() => requests.id, { onDelete: "cascade" }), consentAt: timestamp("consent_at", { withTimezone: true }).notNull(), consentVersion: text("consent_version").notNull(),
   legalName: text("legal_name").notNull().default(""), phone: text("phone").notNull().default(""), currentAddress: text("current_address").notNull().default(""), employmentStatus: text("employment_status").notNull().default(""), employerName: text("employer_name").notNull().default(""), employerEmail: text("employer_email").notNull().default(""), previousLandlordName: text("previous_landlord_name").notNull().default(""), previousLandlordPhone: text("previous_landlord_phone").notNull().default(""), updatedAt: updatedAt(),
 });

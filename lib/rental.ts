@@ -118,7 +118,9 @@ export async function saveSubmission(actor: Actor, id: string, input: unknown) {
   await getDb().transaction(async (tx) => {
     const [request] = await tx.select().from(requests).where(eq(requests.id, id)).for("update");
     if (!request || !isTenant(actor, request) || !canEditSubmission(request.status)) throw new AccessError();
-    await tx.update(submissions).set(value).where(eq(submissions.requestId, id));
+    // Keep the original columns in sync for existing records and release compatibility.
+    const firstReference = value.landlordReferences[0];
+    await tx.update(submissions).set({ ...value, previousLandlordName: firstReference?.name || "", previousLandlordPhone: firstReference?.phone || "" }).where(eq(submissions.requestId, id));
   });
 }
 export async function beginUpload(actor: Actor, id: string, input: unknown) {

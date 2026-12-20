@@ -1,4 +1,5 @@
 "use client";
+import { RequiredMark, RequiredFieldsNote } from "@/components/required-mark";
 import { useActionState } from "react";
 import { shareResultAction } from "@/app/actions";
 
@@ -8,9 +9,9 @@ export function ResultSharing({ requestId, expiresAt }: { requestId: string; exp
     <h2>Share your result</h2>
     <p>Sharing is optional. Anyone with your link can view your name, the property address, proposed monthly rent, final outcome, and publication date without an account. Your financial details, documents, reference contacts, and reviewer notes are excluded.</p>
     <p className="helper">Links expire after seven days. Creating a new link replaces the previous one. You can revoke access below.</p>
-    <form action={action}>
+    <form action={action}><RequiredFieldsNote />
       <input type="hidden" name="id" value={requestId} />
-      <label className="consent-row"><input type="checkbox" name="consent" required /><span>I want to share the result and the information listed above.</span></label>
+      <label className="consent-row"><input type="checkbox" name="consent" required /><span><RequiredMark /> I want to share the result and the information listed above.</span></label>
       {state.error && <p role="alert" className="form-error">{state.error}</p>}
       <button type="submit" className="button primary" disabled={pending}>{pending ? "Creating link…" : "Create a sharing link"}</button>
       {state.shareUrl && <div role="status" className="notice"><label>Copy this link<input aria-label="Result sharing link" readOnly value={state.shareUrl} onFocus={(e) => e.currentTarget.select()} /></label><p className="helper">Your link is ready. Only send it to people you want to see your result.</p></div>}

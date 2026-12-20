@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
@@ -17,7 +18,7 @@ import * as rental from "@/lib/rental";
 import * as profile from "@/lib/profile";
 import * as notifications from "@/lib/notifications";
 import { getAuth } from "@/lib/auth";
-import { maxProfilePhotoSize, safeReturnPath, propertyInput, uploadInput } from "@/lib/validation";
+import { maxProfilePhotoSize, safeReturnPath, propertyInput, uploadInput, submissionFormInput, submissionInput } from "@/lib/validation";
 
 const landlord: Actor = { id: randomUUID(), email: "landlord@example.com", role: "member", emailVerified: true };
 const other: Actor = { id: randomUUID(), email: "other@example.com", role: "member", emailVerified: true };
@@ -48,6 +49,85 @@ async function submittedCase() {
   await rental.submitForReview(tenant, created.id); return created;
 }
 describe("persistent rental workflow and privacy", () => {
+  it("migrates existing reference contacts without losing or inventing details", async () => {
+    await postgres.exec(`CREATE SCHEMA reference_migration_check;
+      SET search_path TO reference_migration_check;
+      CREATE TABLE tenant_submissions (request_id text, previous_landlord_name text NOT NULL, previous_landlord_phone text NOT NULL);
+      INSERT INTO tenant_submissions VALUES ('existing', 'Original Landlord', '8765550200'), ('blank', '', ''), ('partial', 'Name only', '');`);
+    try {
+      await postgres.exec(readFileSync("./drizzle/0004_landlord_references.sql", "utf8"));
+      const result = await postgres.query<{ request_id: string; landlord_references: unknown; previous_landlord_name: string }>("SELECT * FROM tenant_submissions ORDER BY request_id");
+      expect(result.rows[0].landlord_references).toEqual([]);
+      expect(result.rows[1]).toMatchObject({ previous_landlord_name: "Original Landlord", landlord_references: [{ name: "Original Landlord", phone: "8765550200", email: "", rentalAddress: "", startDate: "", endDate: "" }] });
+      expect(result.rows[2].landlord_references).toEqual([{ name: "Name only", phone: "", email: "", rentalAddress: "", startDate: "", endDate: "" }]);
+    } finally {
+      await postgres.exec("SET search_path TO public; DROP SCHEMA reference_migration_check CASCADE;");
+    }
+  });
+  it("saves, replaces and removes optional references without changing other tenants' applications", async () => {
+    const { id, token } = await invitation();
+    await rental.acceptInvitation(tenant, token, true);
+    const references = [
+      { name: "First Landlord", phone: "8765550300", email: "first@example.com", rentalAddress: "9 First Avenue", startDate: "2022-01-01", endDate: "2023-06-30" },
+      { name: "Second Landlord", email: " SECOND@example.com ", rentalAddress: "10 Second Avenue" },
+      { name: "Third Landlord", phone: "8765550302" },
+    ];
+    await rental.saveSubmission(tenant, id, { ...details, landlordReferences: references });
+    const saved = (await rental.tenantCase(tenant, id)).details;
+    expect(saved.landlordReferences).toHaveLength(3);
+    expect(saved.landlordReferences[1]).toMatchObject({ email: "second@example.com", phone: "", startDate: "", endDate: "" });
+    expect(saved.previousLandlordName).toBe("First Landlord");
+    await expect(rental.saveSubmission(other, id, { ...details, landlordReferences: [] })).rejects.toThrow();
+    await expect(rental.saveSubmission({ ...tenant, emailVerified: false }, id, { ...details, landlordReferences: [] })).rejects.toThrow();
+    await rental.saveSubmission(tenant, id, { ...details, landlordReferences: [references[1]] });
+    expect((await rental.tenantCase(tenant, id)).details.landlordReferences).toHaveLength(1);
+    await rental.saveSubmission(tenant, id, { ...details, landlordReferences: [] });
+    expect((await rental.tenantCase(tenant, id)).details).toMatchObject({ landlordReferences: [], previousLandlordName: "", previousLandlordPhone: "" });
+    for (const kind of ["identity", "employment", "bank_statement"]) {
+      const upload = await rental.beginUpload(tenant, id, { kind, filename: `${kind}.pdf`, mimeType: "application/pdf", size: 100 });
+      await rental.completeUpload(tenant, upload.id);
+    }
+    await rental.submitForReview(tenant, id);
+    expect((await rental.adminCase(admin, id)).details.landlordReferences).toEqual([]);
+  });
+  it("keeps reference contacts private through review, notifications and result sharing", async () => {
+    const { id } = await submittedCase();
+    await rental.publishReview(admin, id, { outcome: "needs_information", internalNotes: "Please check reference", tenantMessage: "Please update references" });
+    const reference = { name: "Private Reference", email: "private-reference@example.com", rentalAddress: "99 Private Reference Road", startDate: "2020-02-29", endDate: "2024-01-01" };
+    await rental.saveSubmission(tenant, id, { ...details, landlordReferences: [reference] });
+    await rental.submitForReview(tenant, id);
+    expect((await rental.adminCase(admin, id)).details.landlordReferences[0]).toMatchObject(reference);
+    await expect(rental.adminCase({ ...landlord, role: "admin" }, id)).rejects.toThrow();
+    await expect(rental.tenantCase(other, id)).rejects.toThrow();
+    await expect(rental.saveSubmission(tenant, id, { ...details, landlordReferences: [] })).rejects.toThrow();
+    await rental.publishReview(admin, id, { outcome: "meets_requirement", internalNotes: "Reference reviewed" });
+    const link = await rental.shareTenantResult(tenant, id, true);
+    const publicData = [await rental.getLandlordRequest(landlord, id), await rental.listLandlordRequests(landlord), await rental.sharedTenantResult(link.split("/").pop()!), await notifications.listNotifications(landlord), await notifications.listNotifications(tenant)];
+    expect(JSON.stringify(publicData)).not.toMatch(/Private Reference|private-reference@example.com|99 Private Reference Road|landlordReferences/);
+    expect((await rental.tenantCase(tenant, id)).details.landlordReferences[0]).toMatchObject(reference);
+  });
+  it("validates reference count, contact methods and real tenancy dates", () => {
+    const valid = { name: "Previous Landlord", email: "reference@example.com" };
+    expect(submissionInput.parse({ ...details, landlordReferences: [] }).landlordReferences).toEqual([]);
+    expect(submissionInput.parse(details).landlordReferences[0]).toMatchObject({ name: details.previousLandlordName, phone: details.previousLandlordPhone });
+    for (const references of [Array(4).fill(valid), [{ name: "No Contact" }], [{ ...valid, phone: "invalid" }], [{ ...valid, email: "invalid" }], [{ ...valid, startDate: "2023-02-29" }], [{ ...valid, startDate: "2024-03-01", endDate: "2024-02-29" }], [{ ...valid, rentalAddress: "a".repeat(301) }]]) {
+      expect(submissionInput.safeParse({ ...details, landlordReferences: references }).success).toBe(false);
+    }
+    expect(submissionInput.parse({ ...details, landlordReferences: [{ ...valid, startDate: "2024-02-29" }] }).landlordReferences[0].startDate).toBe("2024-02-29");
+  });
+  it("parses reference form rows and rejects partially completed entries", () => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(details)) form.set(key, value);
+    form.set("reference.0.name", " First Landlord ");
+    form.set("reference.0.email", "first@example.com");
+    form.set("reference.2.name", "Last Landlord");
+    form.set("reference.2.phone", "8765550400");
+    expect(submissionInput.parse(submissionFormInput(form)).landlordReferences.map((reference) => reference.name)).toEqual(["First Landlord", "Last Landlord"]);
+    form.set("reference.1.rentalAddress", "Incomplete reference");
+    expect(submissionInput.safeParse(submissionFormInput(form)).success).toBe(false);
+    for (const [key] of [...form]) if (key.startsWith("reference.")) form.delete(key);
+    expect(submissionInput.parse(submissionFormInput(form)).landlordReferences).toEqual([]);
+  });
   it("shows invitation notices only to the verified recipient while the invitation is active", async () => {
     const { id, token } = await invitation();
     const result = await notifications.listNotifications(tenant);
