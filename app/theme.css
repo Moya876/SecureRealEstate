@@ -129,12 +129,13 @@ html[data-custom-theme] {
 .notification-toolbar { justify-content: space-between; margin-bottom: 24px; }
 .notification-toolbar .review-filters { margin-bottom: 0; }
 .notification-unread { border-left: 4px solid var(--blue); }
-.notification-meta { justify-content: space-between; }
+.notification-meta { justify-content: space-between; gap: 12px 20px; }
 .notification-meta time { color: var(--muted); font-size: 12px; }
-.notification-card h2 { margin-top: 16px; }
+.notification-card h2 { margin: 20px 0 12px; }
+.notification-card > p { margin: 0; line-height: 1.7; }
 .notification-read-action { margin: 0; }
 .notification-read-action .button, .notification-controls .button { margin: 0; min-height: 36px; }
-.notification-controls { margin-top: 20px; align-items: flex-start; }
+.notification-controls { margin-top: 24px; gap: 12px 16px; align-items: flex-start; }
 .notification-pagination { justify-content: center; margin-top: 28px; font-size: 13px; }
 @media (max-width: 480px) { .account-photo-preview { align-items: flex-start; flex-direction: column; } }
 
