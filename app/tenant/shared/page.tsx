@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { date, money, resultLabels } from "@/lib/format";
+import { date, dateTime, money, resultLabels } from "@/lib/format";
 import { listTenantSharedResults } from "@/lib/rental";
 import { requirePersona } from "@/lib/session";
 
@@ -18,7 +18,7 @@ export default async function Page() {
           <div><dt>Proposed monthly rent</dt><dd>{money(row.monthlyRent)}</dd></div>
           <div><dt>Result</dt><dd>{row.result && resultLabels[row.result]}</dd></div>
           <div><dt>Published</dt><dd>{date(row.resultPublishedAt)}</dd></div>
-          <div><dt>Link expires</dt><dd>{date(row.expiresAt)}</dd></div>
+          <div><dt>Link expires</dt><dd>{dateTime(row.expiresAt)}</dd></div>
         </dl>
         <Link className="button primary" href={`/tenant/${row.id}`}>Manage sharing</Link>
       </article>;

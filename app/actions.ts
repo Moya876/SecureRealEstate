@@ -10,7 +10,8 @@ import * as rental from "@/lib/rental";
 import { removeAccountPhoto, saveAccountPhoto, saveAccountProfile } from "@/lib/profile";
 import { markAllNotificationsRead, setNotificationRead } from "@/lib/notifications";
 import { safeReturnPath, submissionFormInput } from "@/lib/validation";
-export type ActionState = { error?: string; message?: string; redirectTo?: string; shareUrl?: string };
+import { validationMessage } from "@/lib/validation-message";
+export type ActionState = { error?: string; message?: string; redirectTo?: string; shareUrl?: string; shareExpiresAt?: string | null };
 export async function personaAction(_: ActionState, data: FormData) {
   return run(async () => {
     const updated = await assignAccountPersona(await requireSessionUser("/choose-persona"), data.get("persona"));
@@ -21,7 +22,7 @@ export async function personaAction(_: ActionState, data: FormData) {
 }
 async function run(work: () => Promise<ActionState>): Promise<ActionState> {
   try { const result = await work(); revalidatePath("/dashboard", "layout"); revalidatePath("/tenant", "layout"); revalidatePath("/account", "layout"); revalidatePath("/notifications", "layout"); return result; }
-  catch (error) { unstable_rethrow(error); if (error instanceof ZodError) return { error: error.issues[0]?.message || "Check the form fields." }; if (error instanceof AccessError) return { error: error.message }; return { error: "We could not save this change. Check your connection and try again." }; }
+  catch (error) { unstable_rethrow(error); if (error instanceof ZodError) return { error: validationMessage(error) }; if (error instanceof AccessError) return { error: error.message }; return { error: "We could not save this change. Check your connection and try again." }; }
 }
 export async function notificationAction(_: ActionState, data: FormData) {
   return run(async () => {
@@ -50,8 +51,10 @@ export async function propertyAction(_: ActionState, data: FormData) { return ru
 export async function startTenantAction(_: ActionState, data: FormData) { return run(async () => { const id = await rental.startTenantVerification(await requireUser("/tenant/new"), { ...Object.fromEntries(data), consent: data.get("consent") === "on" }); return { redirectTo: `/tenant/${id}` }; }); }
 export async function shareResultAction(_: ActionState, data: FormData) { return run(async () => {
   const actor = await requireUser(); const id = String(data.get("id"));
-  if (data.get("intent") === "revoke") { await rental.revokeTenantResult(actor, id); return { message: "The sharing link has been revoked." }; }
-  return { shareUrl: await rental.shareTenantResult(actor, id, data.get("consent") === "on") };
+  if (data.get("intent") === "revoke") { await rental.revokeTenantResult(actor, id); return { message: "The sharing link has been revoked.", shareExpiresAt: null }; }
+  const shareUrl = await rental.shareTenantResult(actor, id, data.get("consent") === "on");
+  const shared = await rental.sharedTenantResult(shareUrl.split("/").pop()!);
+  return { shareUrl, shareExpiresAt: shared.expiresAt!.toISOString() };
 }); }
 export async function inviteAction(_: ActionState, data: FormData) { return run(async () => { const result = await rental.inviteTenant(await requireUser(), Object.fromEntries(data)); return { redirectTo: `/dashboard/requests/${result.id}?notice=${result.emailSent ? "invited" : "email-failed"}` }; }); }
 export async function resendAction(_: ActionState, data: FormData) { return run(async () => { const result = await rental.resendInvite(await requireUser(), String(data.get("id"))); return { message: result.emailSent ? "A new invitation was accepted by the email provider." : "The request is saved, but the email could not be sent. Please retry." }; }); }

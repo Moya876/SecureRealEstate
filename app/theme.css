@@ -120,6 +120,14 @@ html[data-custom-theme] {
 
 .account-photo-preview { display: flex; align-items: center; gap: 20px; margin: 20px 0; }
 .required-mark { color: #b42318; font-weight: 700; }
+.password-field { margin-top: 16px; }
+.auth-card .password-field > label { margin-top: 0; }
+.password-entry { display: flex; align-items: stretch; gap: 8px; margin: 8px 0; }
+.password-entry input { flex: 1; min-width: 0; }
+.password-toggle { flex-shrink: 0; min-width: 64px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--navy); background: var(--paper); font-weight: 600; }
+.password-toggle:hover { background: var(--blue-soft); }
+.copy-link-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0; }
+.copy-link-controls .button, .copy-link-controls p { margin: 0; }
 .required-mark-description { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .account-photo-preview p { flex: 1; margin: 0; color: var(--muted); }
 .account-photo, .account-photo-placeholder { flex: 0 0 96px; width: 96px; height: 96px; border: 1px solid var(--line); border-radius: 50%; object-fit: cover; }
