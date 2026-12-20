@@ -2,6 +2,10 @@
 
 Secure Home Rental application.
 
+Each email has one fixed account persona. New accounts choose Tenant or Landlord at signup; Admin/Reviewer access is assigned privately through the existing admin process. Existing members without a persona must select one once before using any workspace. Existing records are retained, including records from mixed-persona test accounts, but only the selected workspace is accessible. Use separate email addresses (or distinct email aliases) for different test personas. Account type cannot be changed through the profile API.
+
+Tenant navigation contains submissions, start verification and shared results. Landlord navigation contains overview, properties, requests and invitations. Admin navigation contains the review queue. Notifications, Account, Help and Home are shared, with persona-specific notifications and help content. Page guards and service authorization enforce the same separation for direct URLs and API requests. Admins remain unable to review cases where they were a tenant or landlord. Apply `0005_account_personas` to an isolated test database before releasing this update; production release/migration is separate.
+
 Tenant applications support up to three optional previous-landlord references, with a name and phone or email, plus optional rental address and tenancy dates. Tenants can add, edit or remove them while an application is editable, or submit without references. Reference details are visible only to the tenant and authorized reviewers; they are excluded from landlord results, public sharing and notification text. No reference emails or automatic checks are sent. Apply `0004_landlord_references` before releasing this update; it preserves existing names and phone numbers in the new collection and retains the original columns for compatibility.
 
 Next.js application for private rental verification in Jamaica. Landlords manage multiple rental units and send property-specific invitations. Tenants consent, save their details, and upload evidence. Authorized reviewers publish a limited result that landlords can view.

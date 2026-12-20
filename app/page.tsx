@@ -25,8 +25,8 @@ export default function Home() {
             <p className="hero-copy">Secure Home Rental helps tenants verify their rental eligibility and helps landlords assess applications while keeping tenants’ sensitive financial and personal information private.</p>
             <p className="hero-copy">Our review team checks the tenant’s information and gives the landlord an affordability result for the property. This helps the landlord determine whether the tenant can afford the rent without accessing the tenant’s personal information.</p>
             <div className="hero-actions">
-              <Link className="button primary" href="/sign-up">I&apos;m a landlord</Link>
-              <Link className="button ghost" href="/sign-up?next=/tenant">I&apos;m a tenant</Link>
+              <Link className="button primary" href="/sign-up?persona=landlord">I&apos;m a landlord</Link>
+              <Link className="button ghost" href="/sign-up?persona=tenant&next=/tenant">I&apos;m a tenant</Link>
             </div>
             <p className="helper"><strong>Invited by a landlord?</strong> Open the link in your invitation email to start verification. Use the same email address that received the invitation. No invitation? Sign up as a tenant to start your own verification, free during testing.</p>
             <p className="helper">Landlords see the application’s progress and final affordability result for their property. Your exact income, bank details, personal documents, and reference contacts stay with authorized reviewers.</p>

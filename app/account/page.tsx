@@ -1,3 +1,4 @@
+import { personaFor } from "@/lib/personas";
 import Image from "next/image";
 import Link from "next/link";
 import { profileAction, profilePhotoAction } from "@/app/actions";
@@ -7,11 +8,12 @@ import { getAccountProfile } from "@/lib/profile";
 import { requireUser } from "@/lib/session";
 
 export default async function Page() {
-  const profile = await getAccountProfile(await requireUser("/account"));
+  const actor = await requireUser("/account");
+  const profile = await getAccountProfile(actor);
   const initials = profile.name.trim().split(/\s+/).slice(0, 2).map((name) => name[0]).join("").toUpperCase();
   return <div className="narrow-content section-stack">
     <div><p className="eyebrow">My account</p><h1>Profile settings</h1><p className="page-subtitle">Keep your contact details up to date and manage your profile photo.</p></div>
-    <section className="form-card"><h2>Account details</h2><dl className="details-grid"><div><dt>Name</dt><dd>{profile.name}</dd></div><div><dt>Email</dt><dd>{profile.email}</dd></div></dl></section>
+    <section className="form-card"><h2>Account details</h2><p className="helper">Your account type is fixed for this email address.</p><dl className="details-grid"><div><dt>Account type</dt><dd>{personaFor(actor) === "admin" ? "Admin / Reviewer" : personaFor(actor) === "tenant" ? "Tenant" : "Landlord"}</dd></div><div><dt>Name</dt><dd>{profile.name}</dd></div><div><dt>Email</dt><dd>{profile.email}</dd></div></dl></section>
     <ActionForm action={profileAction} label="Save contact details">
       <h2>Contact information</h2><p>These details are private to your account. Update an application separately if its contact details change.</p>
       <div className="form-section">

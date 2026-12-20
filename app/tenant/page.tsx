@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { requireUser } from "@/lib/session";
+import { requirePersona } from "@/lib/session";
 import { listTenantRequests } from "@/lib/rental";
 import { RequestList } from "@/components/request-list";
 export default async function Page({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
-  const actor = await requireUser("/tenant");
+  const actor = await requirePersona("tenant", "/tenant");
   const rows = await listTenantRequests(actor);
   const { view } = await searchParams;
   const views = [

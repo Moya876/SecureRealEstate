@@ -2,13 +2,23 @@
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { ZodError } from "zod";
-import { requireUser } from "@/lib/session";
+import { requireSessionUser, requireUser } from "@/lib/session";
+import { assignAccountPersona } from "@/lib/account-persona";
+import { dashboardFor } from "@/lib/personas";
 import { AccessError } from "@/lib/policy";
 import * as rental from "@/lib/rental";
 import { removeAccountPhoto, saveAccountPhoto, saveAccountProfile } from "@/lib/profile";
 import { markAllNotificationsRead, setNotificationRead } from "@/lib/notifications";
-import { submissionFormInput } from "@/lib/validation";
+import { safeReturnPath, submissionFormInput } from "@/lib/validation";
 export type ActionState = { error?: string; message?: string; redirectTo?: string; shareUrl?: string };
+export async function personaAction(_: ActionState, data: FormData) {
+  return run(async () => {
+    const updated = await assignAccountPersona(await requireSessionUser("/choose-persona"), data.get("persona"));
+    const next = safeReturnPath(data.get("next"));
+    const destination = updated.persona === "tenant" && /^\/(tenant|invite)(\/|\?|$)/.test(next) ? next : updated.persona === "landlord" && /^\/dashboard(\/|\?|$)/.test(next) && !next.startsWith("/dashboard/admin") ? next : dashboardFor(updated);
+    return { redirectTo: destination };
+  });
+}
 async function run(work: () => Promise<ActionState>): Promise<ActionState> {
   try { const result = await work(); revalidatePath("/dashboard", "layout"); revalidatePath("/tenant", "layout"); revalidatePath("/account", "layout"); revalidatePath("/notifications", "layout"); return result; }
   catch (error) { unstable_rethrow(error); if (error instanceof ZodError) return { error: error.issues[0]?.message || "Check the form fields." }; if (error instanceof AccessError) return { error: error.message }; return { error: "We could not save this change. Check your connection and try again." }; }

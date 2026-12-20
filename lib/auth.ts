@@ -6,6 +6,7 @@ import { getDb } from "@/db";
 import * as schema from "@/db/schema";
 import { appUrl, requiredEnv } from "./env";
 import { sendEmail } from "./email";
+import { APIError } from "better-auth/api";
 
 function createAuth() {
   const secret = requiredEnv("BETTER_AUTH_SECRET");
@@ -20,7 +21,16 @@ function createAuth() {
     emailVerification: { sendOnSignUp: true, sendOnSignIn: true, expiresIn: 3600,
       sendVerificationEmail: async ({ user, url }) => { await sendEmail({ to: user.email, subject: `Verify your ${brandName} email`, text: `Confirm your email address to use ${brandName}:\n${url}` }); },
     },
-    user: { additionalFields: { role: { type: "string", defaultValue: "member", input: false } } },
+    user: { additionalFields: { role: { type: "string", defaultValue: "member", input: false }, persona: { type: ["tenant", "landlord"], required: false, input: true } } },
+    databaseHooks: { user: {
+      create: { before: async (account) => {
+        if (account.persona !== "tenant" && account.persona !== "landlord") throw new APIError("BAD_REQUEST", { message: "Choose Tenant or Landlord when creating your account." });
+        return { data: { ...account, role: "member" } };
+      } },
+      update: { before: async (account) => {
+        if (account.persona !== undefined || account.role !== undefined) throw new APIError("FORBIDDEN", { message: "Your account persona cannot be changed. Use a separate email for another persona." });
+      } },
+    } },
     session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24, cookieCache: { enabled: false } },
     rateLimit: { enabled: true, storage: "database", window: 60, max: 60 },
     trustedOrigins: [appUrl()],

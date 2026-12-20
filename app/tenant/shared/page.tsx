@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { date, money, resultLabels } from "@/lib/format";
 import { listTenantSharedResults } from "@/lib/rental";
-import { requireUser } from "@/lib/session";
+import { requirePersona } from "@/lib/session";
 
 export default async function Page() {
-  const rows = await listTenantSharedResults(await requireUser("/tenant/shared"));
+  const rows = await listTenantSharedResults(await requirePersona("tenant", "/tenant/shared"));
   const now = new Date();
   return <>
     <div className="page-title-row"><div><p className="eyebrow">Tenant workspace</p><h1>Shared results</h1><p className="page-subtitle">See which results have a sharing link and when access expires. Open the application to replace or revoke its link.</p></div><Link className="button ghost" href="/tenant?view=complete">Completed verifications</Link></div>

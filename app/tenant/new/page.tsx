@@ -1,11 +1,11 @@
 import { RequiredMark, RequiredFieldsNote } from "@/components/required-mark";
 import Link from "next/link";
-import { requireUser } from "@/lib/session";
+import { requirePersona } from "@/lib/session";
 import { ActionForm } from "@/components/action-form";
 import { startTenantAction } from "@/app/actions";
 
 export default async function Page() {
-  const actor = await requireUser("/tenant/new");
+  const actor = await requirePersona("tenant", "/tenant/new");
   return <div className="narrow-content">
     <Link href="/tenant">← My applications</Link>
     <div className="form-heading spaced"><p className="eyebrow">Tenant verification · Free during testing</p><h1>Start your verification</h1><p>No landlord invitation is needed. Tell us which property and monthly rent you want reviewed, then add your details and documents.</p></div>

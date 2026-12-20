@@ -17,19 +17,21 @@ vi.mock("@/db", () => ({ getDb: () => database }));
 import * as rental from "@/lib/rental";
 import * as profile from "@/lib/profile";
 import * as notifications from "@/lib/notifications";
+import { assignAccountPersona } from "@/lib/account-persona";
+import { personaFor, dashboardFor, navigationFor } from "@/lib/personas";
 import { getAuth } from "@/lib/auth";
 import { maxProfilePhotoSize, safeReturnPath, propertyInput, uploadInput, submissionFormInput, submissionInput } from "@/lib/validation";
 
-const landlord: Actor = { id: randomUUID(), email: "landlord@example.com", role: "member", emailVerified: true };
-const other: Actor = { id: randomUUID(), email: "other@example.com", role: "member", emailVerified: true };
-const tenant: Actor = { id: randomUUID(), email: "tenant@example.com", role: "member", emailVerified: true };
+const landlord: Actor = { id: randomUUID(), email: "landlord@example.com", role: "member", persona: "landlord", emailVerified: true };
+const other: Actor = { id: randomUUID(), email: "other@example.com", role: "member", persona: "tenant", emailVerified: true };
+const tenant: Actor = { id: randomUUID(), email: "tenant@example.com", role: "member", persona: "tenant", emailVerified: true };
 const admin: Actor = { id: randomUUID(), email: "reviewer@example.com", role: "admin", emailVerified: true };
 const details = { legalName: "Test Tenant", phone: "8765550100", currentAddress: "A private home address", employmentStatus: "employed", employerName: "Sample Employer", employerEmail: "hr@example.com", previousLandlordName: "Previous Landlord", previousLandlordPhone: "8765550200" };
 beforeAll(async () => { await migrate(database, { migrationsFolder: "./drizzle" }); });
 beforeEach(async () => {
   await postgres.exec('TRUNCATE TABLE auth_user CASCADE');
   await postgres.exec('TRUNCATE TABLE auth_rate_limit, auth_verification');
-  await database.insert(schema.user).values([landlord, other, tenant, admin].map((a) => ({ ...a, name: a.email.split("@")[0] })));
+  await database.insert(schema.user).values([landlord, other, tenant, admin].map((a) => ({ ...a, persona: a.persona as "tenant" | "landlord" | null | undefined, name: a.email.split("@")[0] })));
   vi.clearAllMocks(); providers.sendEmail.mockResolvedValue("test-message-id"); providers.signUpload.mockResolvedValue("https://storage.example.com/signed-put"); providers.finalizeUpload.mockResolvedValue(undefined); providers.deleteStaging.mockResolvedValue(undefined); providers.readDocument.mockImplementation(async () => new Blob([new Uint8Array(100)]).stream()); providers.signDownload.mockResolvedValue("https://storage.example.com/signed-get");
   providers.writeProfilePhoto.mockResolvedValue(undefined); providers.deleteProfilePhotoObject.mockResolvedValue(undefined);
 });
@@ -49,6 +51,68 @@ async function submittedCase() {
   await rental.submitForReview(tenant, created.id); return created;
 }
 describe("persistent rental workflow and privacy", () => {
+  it("assigns legacy accounts once, retains their records and serializes competing choices", async () => {
+    const legacy: Actor = { id: randomUUID(), email: "legacy@example.com", role: "member", persona: null, emailVerified: true };
+    await database.insert(schema.user).values({ id: legacy.id, name: "Legacy account", email: legacy.email, emailVerified: true });
+    await database.insert(schema.properties).values({ landlordId: legacy.id, name: "Existing property", address: "Existing rental address", monthlyRent: 100000 });
+    await database.insert(schema.requests).values({ landlordId: landlord.id, tenantId: legacy.id, tenantName: "Legacy account", tenantEmail: legacy.email, propertyName: "Existing application", propertyAddress: "Existing address", monthlyRent: 100000, expiresAt: new Date(), status: "in_progress" });
+    const choices = await Promise.allSettled([assignAccountPersona(legacy, "tenant"), assignAccountPersona(legacy, "landlord")]);
+    expect(choices.filter((choice) => choice.status === "fulfilled")).toHaveLength(1);
+    expect(choices.filter((choice) => choice.status === "rejected")).toHaveLength(1);
+    const [account] = await database.select().from(schema.user).where(eq(schema.user.id, legacy.id));
+    expect(["tenant", "landlord"]).toContain(account.persona);
+    await expect(assignAccountPersona(legacy, "tenant")).rejects.toThrow();
+    expect(await database.select().from(schema.properties).where(eq(schema.properties.landlordId, legacy.id))).toHaveLength(1);
+    expect(await database.select().from(schema.requests).where(eq(schema.requests.tenantId, legacy.id))).toHaveLength(1);
+    await expect(assignAccountPersona(admin, "tenant")).rejects.toThrow();
+    await expect(assignAccountPersona({ ...legacy, emailVerified: false }, "tenant")).rejects.toThrow();
+    await expect(assignAccountPersona(legacy, "admin")).rejects.toThrow();
+  });
+  it("blocks cross-persona services even when the account owns legacy records", async () => {
+    const { id } = await submittedCase();
+    const tenantAsLandlord = { ...tenant, persona: "landlord" };
+    const landlordAsTenant = { ...landlord, persona: "tenant" };
+    for (const actor of [landlord, admin, { ...tenant, persona: null }]) {
+      await expect(rental.listTenantRequests(actor)).rejects.toThrow();
+      await expect(rental.startTenantVerification(actor, {})).rejects.toThrow();
+      await expect(rental.beginUpload(actor, id, { kind: "identity", filename: "test.pdf", mimeType: "application/pdf", size: 100 })).rejects.toThrow();
+    }
+    await expect(rental.tenantCase(tenantAsLandlord, id)).rejects.toThrow();
+    await expect(rental.saveSubmission(tenantAsLandlord, id, details)).rejects.toThrow();
+    await expect(rental.closeRequest(tenantAsLandlord, id, "withdrawn")).rejects.toThrow();
+    await expect(rental.getLandlordRequest(landlordAsTenant, id)).rejects.toThrow();
+    await expect(rental.closeRequest(landlordAsTenant, id, "cancelled")).rejects.toThrow();
+    for (const actor of [tenant, admin, { ...landlord, persona: null }]) {
+      await expect(rental.listProperties(actor)).rejects.toThrow();
+      await expect(rental.listLandlordRequests(actor)).rejects.toThrow();
+      await expect(rental.saveProperty(actor, { name: "Wrong workspace", address: "Kingston address", monthlyRent: 100000 })).rejects.toThrow();
+    }
+    await expect(rental.reviewQueue(tenant)).rejects.toThrow();
+    await expect(rental.reviewQueue(landlord)).rejects.toThrow();
+    expect((await notifications.listNotifications(tenantAsLandlord)).items).toEqual([]);
+    expect((await notifications.listNotifications(landlordAsTenant)).items).toEqual([]);
+    await expect(notifications.listNotifications({ ...tenant, persona: null })).rejects.toThrow();
+  });
+  it("rejects invitations to an existing landlord or admin account", async () => {
+    const property = await rental.saveProperty(landlord, { name: "Garden apartment", address: "Kingston address", monthlyRent: 100000 });
+    await expect(rental.inviteTenant(landlord, { propertyId: property.id, tenantName: "Admin", tenantEmail: admin.email, monthlyRent: 100000, expiryDays: 7 })).rejects.toThrow();
+    await database.update(schema.user).set({ persona: "landlord" }).where(eq(schema.user.id, other.id));
+    await expect(rental.inviteTenant(landlord, { propertyId: property.id, tenantName: "Other", tenantEmail: other.email, monthlyRent: 100000, expiryDays: 7 })).rejects.toThrow();
+    expect(await database.select().from(schema.requests)).toHaveLength(0);
+  });
+  it("gives each persona a distinct menu and dashboard destination", () => {
+    expect(personaFor(admin)).toBe("admin");
+    expect(personaFor({ ...tenant, role: "admin" })).toBe("admin");
+    expect(personaFor({ role: "member", persona: "admin" })).toBeNull();
+    expect(dashboardFor(tenant)).toBe("/tenant");
+    expect(dashboardFor(landlord)).toBe("/dashboard");
+    expect(dashboardFor(admin)).toBe("/dashboard/admin");
+    expect(dashboardFor({ ...tenant, persona: null })).toBe("/choose-persona");
+    const shared = ["/notifications", "/account", "/help"];
+    expect(navigationFor("tenant").map(([, href]) => href)).toEqual(["/tenant", "/tenant/new", "/tenant/shared", ...shared]);
+    expect(navigationFor("landlord").map(([, href]) => href)).toEqual(["/dashboard", "/dashboard/properties", "/dashboard/requests", "/dashboard/requests/new", ...shared]);
+    expect(navigationFor("admin").map(([, href]) => href)).toEqual(["/dashboard/admin", ...shared]);
+  });
   it("migrates existing reference contacts without losing or inventing details", async () => {
     await postgres.exec(`CREATE SCHEMA reference_migration_check;
       SET search_path TO reference_migration_check;
@@ -155,7 +219,7 @@ describe("persistent rental workflow and privacy", () => {
     await rental.submitForReview(tenant, id);
     await rental.publishReview(admin, id, { outcome: "meets_requirement", internalNotes: "Private final assessment" });
     expect((await notifications.listNotifications(tenant)).items.some((item) => item.title === "Verification complete")).toBe(true);
-    expect((await notifications.listNotifications({ ...tenant, role: "admin" })).items.every((item) => item.href === `/tenant/${id}`)).toBe(true);
+    expect((await notifications.listNotifications({ ...tenant, role: "admin" })).items).toEqual([]);
   });
   it("persists read state per user and rejects inaccessible or private audit events", async () => {
     const { id } = await submittedCase();
@@ -217,7 +281,7 @@ describe("persistent rental workflow and privacy", () => {
     expect(Object.keys(rows[0]).sort()).toEqual(["id", "propertyName", "propertyAddress", "monthlyRent", "result", "resultPublishedAt", "expiresAt"].sort());
     expect(JSON.stringify(rows)).not.toContain(link.split("/").pop()!);
     expect(JSON.stringify(rows)).not.toContain(stored.resultShareTokenHash);
-    expect(await rental.listTenantSharedResults(landlord)).toEqual([]);
+    await expect(rental.listTenantSharedResults(landlord)).rejects.toThrow();
     await expect(rental.listTenantSharedResults({ ...tenant, emailVerified: false })).rejects.toThrow();
     await database.update(schema.requests).set({ resultShareExpiresAt: new Date(0) }).where(eq(schema.requests.id, id));
     expect((await rental.listTenantSharedResults(tenant))[0].expiresAt).toEqual(new Date(0));
@@ -238,7 +302,7 @@ describe("persistent rental workflow and privacy", () => {
     expect((await rental.tenantCase(tenant, id)).details.consentVersion).toBe("2026-11-independent-v1");
     await expect(rental.tenantCase(other, id)).rejects.toThrow();
     await expect(rental.getLandlordRequest(landlord, id)).rejects.toThrow();
-    expect(await rental.listLandlordRequests(tenant)).toEqual([]);
+    await expect(rental.listLandlordRequests(tenant)).rejects.toThrow();
     await expect(rental.shareTenantResult(tenant, id, true)).rejects.toThrow();
     await expect(rental.submitForReview(tenant, id)).rejects.toThrow();
   });
@@ -281,7 +345,7 @@ describe("persistent rental workflow and privacy", () => {
     await expect(rental.saveProperty(other, { ...property, name: "Hijacked" }, property.id)).rejects.toThrow();
     await expect(rental.inviteTenant(other, { propertyId: property.id, tenantName: "Test Tenant", tenantEmail: tenant.email, monthlyRent: 1, expiryDays: 7 })).rejects.toThrow();
     await rental.saveProperty(landlord, { ...property, name: "Renamed", monthlyRent: 200000 }, property.id);
-    expect(await rental.listProperties(other)).toEqual([]);
+    expect(await rental.listProperties({ ...other, persona: "landlord" })).toEqual([]);
     const row = await rental.getLandlordRequest(landlord, id); expect(row.propertyName).toBe("Garden Apartment"); expect(row.monthlyRent).toBe(140000);
     await expect(rental.getLandlordRequest(other, id)).rejects.toThrow();
     expect(row).not.toHaveProperty("tokenHash"); expect(row).not.toHaveProperty("tenantEmail");
@@ -458,13 +522,31 @@ describe("private account profiles", () => {
 });
 
 describe("Better Auth integration", () => {
+  it("requires a valid signup persona and prevents duplicate-email persona changes", async () => {
+    const auth = getAuth();
+    const signup = (body: object) => auth.handler(new Request("http://localhost:3000/api/auth/sign-up/email", { method: "POST", headers: { "Content-Type": "application/json", Origin: "http://localhost:3000" }, body: JSON.stringify(body) }));
+    const input = { name: "Persona signup", email: "persona-signup@example.com", password: "test-password-only-1234" };
+    for (const persona of [undefined, "admin", "both"]) {
+      const response = await signup({ ...input, persona });
+      expect(response.ok).toBe(false);
+      expect(await database.select().from(schema.user).where(eq(schema.user.email, input.email))).toHaveLength(0);
+    }
+    await postgres.exec('TRUNCATE TABLE auth_rate_limit');
+    const validSignup = await signup({ ...input, persona: "landlord" });
+    expect(validSignup.status, await validSignup.text()).toBe(200);
+    await database.update(schema.user).set({ emailVerified: true }).where(eq(schema.user.email, input.email));
+    await signup({ ...input, persona: "tenant" });
+    const accounts = await database.select().from(schema.user).where(eq(schema.user.email, input.email));
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]).toMatchObject({ role: "member", persona: "landlord" });
+  });
   it("verifies email, hashes passwords, issues sessions, and refuses client-selected admin roles", async () => {
     const auth = getAuth();
     const post = (path: string, body: object) => auth.handler(new Request(`http://localhost:3000/api/auth/${path}`, { method: "POST", headers: { "Content-Type": "application/json", Origin: "http://localhost:3000" }, body: JSON.stringify(body) }));
-    const signup = await post("sign-up/email", { name: "New Member", email: "new@example.com", password: "test-password-only-1234", role: "admin", callbackURL: "/dashboard" });
+    const signup = await post("sign-up/email", { name: "New Member", email: "new@example.com", password: "test-password-only-1234", persona: "tenant", role: "admin", callbackURL: "/dashboard" });
     expect(signup.status).toBe(200);
     const [member] = await database.select().from(schema.user).where(eq(schema.user.email, "new@example.com"));
-    expect(member.role).toBe("member"); expect(member.emailVerified).toBe(false);
+    expect(member.persona).toBe("tenant"); expect(member.role).toBe("member"); expect(member.emailVerified).toBe(false);
     const [account] = await database.select().from(schema.account).where(eq(schema.account.userId, member.id));
     expect(account.password).not.toBe("test-password-only-1234"); expect(account.password?.length).toBeGreaterThan(50);
     expect((await post("sign-in/email", { email: member.email, password: "test-password-only-1234" })).status).toBe(403);
@@ -475,6 +557,16 @@ describe("Better Auth integration", () => {
     const cookie = signedIn.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
     const current = await auth.api.getSession({ headers: new Headers({ cookie }) });
     expect(current?.user.email).toBe(member.email); expect(current?.user.role).toBe("member");
+    expect(current?.user.persona).toBe("tenant");
+    for (const persona of ["landlord", "admin", null]) {
+      const response = await auth.handler(new Request("http://localhost:3000/api/auth/update-user", { method: "POST", headers: { "Content-Type": "application/json", Origin: "http://localhost:3000", Cookie: cookie }, body: JSON.stringify({ persona }) }));
+      expect(response.ok).toBe(false);
+    }
+    await auth.handler(new Request("http://localhost:3000/api/auth/update-user", { method: "POST", headers: { "Content-Type": "application/json", Origin: "http://localhost:3000", Cookie: cookie }, body: JSON.stringify({ role: "admin" }) }));
+    const rename = await auth.handler(new Request("http://localhost:3000/api/auth/update-user", { method: "POST", headers: { "Content-Type": "application/json", Origin: "http://localhost:3000", Cookie: cookie }, body: JSON.stringify({ name: "Updated Member" }) }));
+    expect(rename.status, await rename.text()).toBe(200);
+    const [unchanged] = await database.select().from(schema.user).where(eq(schema.user.id, member.id));
+    expect(unchanged).toMatchObject({ persona: "tenant", role: "member", name: "Updated Member" });
     expect(await auth.api.getSession({ headers: new Headers() })).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import { and, count, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-
 import { z } from "zod";
 import { getDb } from "@/db";
 import { auditEvents, notificationReads, requests } from "@/db/schema";
+import { personaFor } from "./personas";
 import { AccessError, type Actor } from "./policy";
 
 const invitationActions = ["invitation.created", "invitation.renewed"];
@@ -11,19 +12,20 @@ const landlordActions = ["consent.accepted", "submission.received", "review.info
 const pageSize = 25;
 
 function verified(actor: Actor) {
-  if (!actor.emailVerified) throw new AccessError("Verify your email first.");
+  if (!actor.emailVerified || !personaFor(actor)) throw new AccessError("Sign in and choose your account persona first.");
 }
 function eligibleEvents(actor: Actor, now = new Date()) {
-  return or(
+  const persona = personaFor(actor);
+  if (persona === "tenant") return or(
     and(eq(requests.tenantId, actor.id), inArray(auditEvents.action, tenantActions)),
-    and(eq(requests.landlordId, actor.id), inArray(auditEvents.action, landlordActions)),
-    // A verified recipient can see an active invitation notice, never its bearer token.
     and(eq(requests.tenantEmail, actor.email.toLowerCase()), isNull(requests.tenantId), eq(requests.status, "awaiting_tenant"), gt(requests.expiresAt, now), inArray(auditEvents.action, invitationActions)),
-    ...(actor.role === "admin" ? [and(
-      or(isNull(requests.landlordId), ne(requests.landlordId, actor.id)), ne(requests.tenantId, actor.id),
-      inArray(requests.status, ["under_review", "needs_information", "complete"]), eq(auditEvents.action, "submission.received"),
-    )] : []),
   )!;
+  if (persona === "landlord") return and(eq(requests.landlordId, actor.id), inArray(auditEvents.action, landlordActions))!;
+  if (persona === "admin") return and(
+    or(isNull(requests.landlordId), ne(requests.landlordId, actor.id)), ne(requests.tenantId, actor.id),
+    inArray(requests.status, ["under_review", "needs_information", "complete"]), eq(auditEvents.action, "submission.received"),
+  )!;
+  throw new AccessError("Choose your account persona first.");
 }
 function readJoin(actor: Actor) {
   return and(eq(notificationReads.eventId, auditEvents.id), eq(notificationReads.userId, actor.id));
@@ -58,7 +60,7 @@ export async function listNotifications(actor: Actor, options: { unreadOnly?: bo
     .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id)).limit(pageSize).offset((page - 1) * pageSize);
   const items = rows.flatMap((row) => {
     const invitation = invitationActions.includes(row.action);
-    const audience = invitation || row.tenantId === actor.id ? "tenant" : row.landlordId === actor.id ? "landlord" : "reviewer";
+    const audience = personaFor(actor) === "admin" ? "reviewer" : personaFor(actor);
     const copy: Record<string, [string, string]> = audience === "tenant" ? {
       "invitation.created": ["New verification invitation", "Open the latest invitation email to review and accept this request."],
       "invitation.renewed": ["Invitation renewed", "Use the new link in your latest invitation email to accept this request."],

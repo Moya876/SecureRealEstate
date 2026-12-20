@@ -6,7 +6,7 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date());
 export const user = pgTable("auth_user", {
   id: id(), name: text("name").notNull(), email: text("email").notNull().unique(), emailVerified: boolean("email_verified").notNull().default(false), image: text("image"),
-  role: text("role").notNull().default("member"), createdAt: createdAt(), updatedAt: updatedAt(),
+  role: text("role").notNull().default("member"), persona: text("persona", { enum: ["tenant", "landlord"] }), createdAt: createdAt(), updatedAt: updatedAt(),
 });
 export const userProfiles = pgTable("user_profiles", {
   userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),

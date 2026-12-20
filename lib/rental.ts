@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, ne, or, isNull, isNotNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { properties, requests, submissions, documents, reviews, auditEvents, user } from "@/db/schema";
-import { AccessError, Actor, canEditSubmission, canReview, isTenant, publicRequest, requireAdminRole } from "./policy";
+import { AccessError, Actor, canEditSubmission, canReview, isTenant, publicRequest, requireAdminRole, requirePersonaRole } from "./policy";
 import { invitationInput, propertyInput, submissionInput, uploadInput, documentKinds, reviewInput, tenantStartInput } from "./validation";
 import { appUrl } from "./env";
 import { sendEmail } from "./email";
@@ -11,10 +11,9 @@ import { deleteStaging, finalizeUpload, readDocument, signDownload, signUpload }
 import { throttle } from "./rate-limit";
 
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
-function verified(actor: Actor) { if (!actor.emailVerified) throw new AccessError("Verify your email first."); }
-export async function listProperties(actor: Actor) { verified(actor); return getDb().select().from(properties).where(eq(properties.landlordId, actor.id)).orderBy(desc(properties.createdAt)); }
+export async function listProperties(actor: Actor) { requirePersonaRole(actor, "landlord"); return getDb().select().from(properties).where(eq(properties.landlordId, actor.id)).orderBy(desc(properties.createdAt)); }
 export async function saveProperty(actor: Actor, input: unknown, propertyId?: string) {
-  verified(actor); const value = propertyInput.parse(input);
+  requirePersonaRole(actor, "landlord"); const value = propertyInput.parse(input);
   if (propertyId) {
     const [row] = await getDb().update(properties).set(value).where(and(eq(properties.id, propertyId), eq(properties.landlordId, actor.id))).returning();
     if (!row) throw new AccessError(); return row;
@@ -23,11 +22,11 @@ export async function saveProperty(actor: Actor, input: unknown, propertyId?: st
   const [row] = await getDb().insert(properties).values({ ...value, landlordId: actor.id }).returning(); return row;
 }
 export async function listLandlordRequests(actor: Actor) {
-  verified(actor);
+  requirePersonaRole(actor, "landlord");
   return (await getDb().select().from(requests).where(eq(requests.landlordId, actor.id)).orderBy(desc(requests.createdAt))).map(publicRequest);
 }
 export async function getLandlordRequest(actor: Actor, id: string) {
-  verified(actor);
+  requirePersonaRole(actor, "landlord");
   const [row] = await getDb().select().from(requests).where(and(eq(requests.id, id), eq(requests.landlordId, actor.id)));
   if (!row) throw new AccessError(); return publicRequest(row);
 }
@@ -42,7 +41,9 @@ async function deliverInvite(request: typeof requests.$inferSelect, token: strin
   }
 }
 export async function inviteTenant(actor: Actor, input: unknown) {
-  verified(actor); const value = invitationInput.parse(input);
+  requirePersonaRole(actor, "landlord"); const value = invitationInput.parse(input);
+  const [recipient] = await getDb().select({ role: user.role, persona: user.persona }).from(user).where(eq(user.email, value.tenantEmail));
+  if (recipient && (recipient.role !== "member" || recipient.persona === "landlord")) throw new AccessError("Use an email registered as a tenant, or invite a new tenant email address.");
   if (value.tenantEmail === actor.email.toLowerCase()) throw new AccessError("Invite the tenant using their own email address.");
   await throttle(`invite:${actor.id}`, 10);
   const token = randomBytes(32).toString("base64url");
@@ -55,7 +56,7 @@ export async function inviteTenant(actor: Actor, input: unknown) {
   return { id: request.id, emailSent: await deliverInvite(request, token) };
 }
 export async function resendInvite(actor: Actor, id: string) {
-  verified(actor); await throttle(`resend:${actor.id}:${id}`, 1);
+  requirePersonaRole(actor, "landlord"); await throttle(`resend:${actor.id}:${id}`, 1);
   const token = randomBytes(32).toString("base64url");
   const [request] = await getDb().update(requests).set({ tokenHash: hashToken(token), expiresAt: new Date(Date.now() + 7 * 86400000), deliveryStatus: "pending" }).where(and(eq(requests.id, id), eq(requests.landlordId, actor.id), eq(requests.status, "awaiting_tenant"))).returning();
   if (!request) throw new AccessError("Only unaccepted invitations can be resent.");
@@ -63,13 +64,13 @@ export async function resendInvite(actor: Actor, id: string) {
   return { id, emailSent: await deliverInvite(request, token) };
 }
 export async function invitationFor(actor: Actor, token: string) {
-  verified(actor); if (!/^[\w-]{43}$/.test(token)) throw new AccessError("This invitation is invalid or has expired.");
+  requirePersonaRole(actor, "tenant"); if (!/^[\w-]{43}$/.test(token)) throw new AccessError("This invitation is invalid or has expired.");
   const [row] = await getDb().select().from(requests).where(eq(requests.tokenHash, hashToken(token)));
   if (!row || row.status !== "awaiting_tenant" || row.expiresAt <= new Date() || row.tenantEmail !== actor.email.toLowerCase()) throw new AccessError("This invitation is expired, already accepted, or belongs to another email address.");
   return { ...publicRequest(row), expiresAt: row.expiresAt };
 }
 export async function acceptInvitation(actor: Actor, token: string, consent: boolean) {
-  verified(actor); if (!consent) throw new AccessError("Consent is required before starting the review.");
+  requirePersonaRole(actor, "tenant"); if (!consent) throw new AccessError("Consent is required before starting the review.");
   await invitationFor(actor, token);
   return getDb().transaction(async (tx) => {
     const [row] = await tx.select().from(requests).where(eq(requests.tokenHash, hashToken(token))).for("update");
@@ -79,9 +80,9 @@ export async function acceptInvitation(actor: Actor, token: string, consent: boo
     await tx.insert(auditEvents).values({ actorId: actor.id, requestId: row.id, action: "consent.accepted", metadata: { version: "2026-09-v1" } }); return row.id;
   });
 }
-export async function listTenantRequests(actor: Actor) { verified(actor); return (await getDb().select().from(requests).where(eq(requests.tenantId, actor.id)).orderBy(desc(requests.createdAt))).map(publicRequest); }
+export async function listTenantRequests(actor: Actor) { requirePersonaRole(actor, "tenant"); return (await getDb().select().from(requests).where(eq(requests.tenantId, actor.id)).orderBy(desc(requests.createdAt))).map(publicRequest); }
 export async function listTenantSharedResults(actor: Actor) {
-  verified(actor);
+  requirePersonaRole(actor, "tenant");
   // Show only this tenant's shared results, never the bearer token or its hash.
   return getDb().select({
     id: requests.id, propertyName: requests.propertyName, propertyAddress: requests.propertyAddress,
@@ -93,7 +94,7 @@ export async function listTenantSharedResults(actor: Actor) {
   )).orderBy(desc(requests.resultShareExpiresAt));
 }
 export async function startTenantVerification(actor: Actor, input: unknown) {
-  verified(actor);
+  requirePersonaRole(actor, "tenant");
   const { consent, ...value } = tenantStartInput.parse(input);
   await throttle(`tenant-start:${actor.id}`, 5);
   return getDb().transaction(async (tx) => {
@@ -104,6 +105,7 @@ export async function startTenantVerification(actor: Actor, input: unknown) {
   });
 }
 export async function tenantCase(actor: Actor, id: string) {
+  requirePersonaRole(actor, "tenant");
   const [request] = await getDb().select().from(requests).where(and(eq(requests.id, id), eq(requests.tenantId, actor.id)));
   if (!request || !isTenant(actor, request)) throw new AccessError();
   const [[details], files, [review]] = await Promise.all([
@@ -114,6 +116,7 @@ export async function tenantCase(actor: Actor, id: string) {
   return { request: publicRequest(request), details, files, shareExpiresAt: request.resultShareExpiresAt, tenantMessage: request.status === "needs_information" ? review?.tenantMessage : undefined };
 }
 export async function saveSubmission(actor: Actor, id: string, input: unknown) {
+  requirePersonaRole(actor, "tenant");
   const value = submissionInput.parse(input);
   await getDb().transaction(async (tx) => {
     const [request] = await tx.select().from(requests).where(eq(requests.id, id)).for("update");
@@ -124,6 +127,7 @@ export async function saveSubmission(actor: Actor, id: string, input: unknown) {
   });
 }
 export async function beginUpload(actor: Actor, id: string, input: unknown) {
+  requirePersonaRole(actor, "tenant");
   const value = uploadInput.parse(input); await throttle(`uploads:${actor.id}`, 10);
   const documentId = randomUUID();
   const stagingKey = `staging/${id}/${documentId}`;
@@ -137,6 +141,7 @@ export async function beginUpload(actor: Actor, id: string, input: unknown) {
   return { id: documentId, url };
 }
 export async function completeUpload(actor: Actor, documentId: string) {
+  requirePersonaRole(actor, "tenant");
   await getDb().transaction(async (tx) => {
     const [doc] = await tx.select().from(documents).where(eq(documents.id, documentId));
     if (!doc || doc.tenantId !== actor.id || doc.state !== "pending") throw new AccessError();
@@ -154,6 +159,7 @@ export async function completeUpload(actor: Actor, documentId: string) {
   await deleteStaging(doc.stagingKey).catch(() => undefined); // Bucket lifecycle also expires staging objects.
 }
 export async function submitForReview(actor: Actor, id: string) {
+  requirePersonaRole(actor, "tenant");
   await getDb().transaction(async (tx) => {
     const [request] = await tx.select().from(requests).where(eq(requests.id, id)).for("update");
     if (!request || !isTenant(actor, request) || !canEditSubmission(request.status)) throw new AccessError();
@@ -166,6 +172,7 @@ export async function submitForReview(actor: Actor, id: string) {
   });
 }
 export async function closeRequest(actor: Actor, id: string, kind: "cancelled" | "withdrawn") {
+  requirePersonaRole(actor, kind === "cancelled" ? "landlord" : "tenant");
   await getDb().transaction(async (tx) => {
     const [request] = await tx.select().from(requests).where(eq(requests.id, id)).for("update");
     if (!request || !actor.emailVerified || (kind === "cancelled" ? request.landlordId !== actor.id : !isTenant(actor, request)) || ["complete", "cancelled", "withdrawn"].includes(request.status)) throw new AccessError();
@@ -233,7 +240,7 @@ export async function notifyReview(actor: Actor, id: string) {
   }
 }
 export async function shareTenantResult(actor: Actor, id: string, consent: boolean) {
-  verified(actor);
+  requirePersonaRole(actor, "tenant");
   if (!consent) throw new AccessError("Confirm what you want to share first.");
   await throttle(`result-share:${actor.id}`, 10);
   const token = randomBytes(32).toString("base64url");
@@ -246,7 +253,7 @@ export async function shareTenantResult(actor: Actor, id: string, consent: boole
   return `${appUrl()}/results/${token}`;
 }
 export async function revokeTenantResult(actor: Actor, id: string) {
-  verified(actor);
+  requirePersonaRole(actor, "tenant");
   await getDb().transaction(async (tx) => {
     const [request] = await tx.select().from(requests).where(eq(requests.id, id)).for("update");
     if (!request || !isTenant(actor, request)) throw new AccessError();

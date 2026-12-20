@@ -1,3 +1,4 @@
 "use client";
 import { createAuthClient } from "better-auth/react";
-export const authClient = createAuthClient();
+import { inferAdditionalFields } from "better-auth/client/plugins";
+export const authClient = createAuthClient({ plugins: [inferAdditionalFields({ user: { persona: { type: ["tenant", "landlord"], required: false } } })] });
